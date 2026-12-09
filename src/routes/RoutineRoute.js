@@ -153,6 +153,53 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
     }
 })
 
+/*
+  Duplicar una rutina.
+
+  Sirve para armar variantes ("Pecho A" / "Pecho B") sin volver a cargar todos
+  los ejercicios. Copia el vinculo al catalogo y el orden; no copia el
+  historial, que pertenece a la rutina original.
+*/
+router.post("/duplicateRoutine/:id", authMiddleware, async (req, res) => {
+    try {
+        const personId = req.user.id
+        const original = await prisma.routine.findFirst({
+            where: { id: parseInt(req.params.id), personId },
+            include: { routineExercise: { orderBy: { order: 'asc' } } },
+        })
+        if (!original) return res.status(404).json({ error: "Routine not found" })
+
+        const copia = await prisma.routine.create({
+            data: {
+                name: String(req.body?.name || `${original.name} (copia)`).slice(0, 200),
+                duration: original.duration,
+                person: { connect: { id: personId } },
+                routineExercise: {
+                    create: original.routineExercise.map((e, index) => ({
+                        name: e.name,
+                        weight: e.weight,
+                        series: e.series,
+                        repetitions: e.repetitions,
+                        order: index,
+                        exerciseId: e.exerciseId,
+                    })),
+                },
+            },
+            include: {
+                routineExercise: {
+                    include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+                    orderBy: { order: 'asc' },
+                },
+            },
+        })
+
+        res.status(201).json(copia)
+    } catch (error) {
+        console.error("Error duplicating routine: ", error)
+        res.status(500).json({ error: "Error duplicating routine", detail: error.message })
+    }
+})
+
 //Delete Routine with Exercises
 router.delete("/deleteRoutine/:id", authMiddleware, async (req, res) => {
     try {

@@ -14,6 +14,7 @@ model Person {
   email    String    @unique
   goals    Goal[]
   Routine  Routine[]
+  sessions WorkoutSession[]
 }
 
 model RoutineExercise {
@@ -36,6 +37,7 @@ model Routine {
   duration        Int?
   person          Person            @relation(fields: [personId], references: [id])
   routineExercise RoutineExercise[]
+  sessions        WorkoutSession[]
 }
 
 // Catalogo de ejercicios importado de workout-guide (CC BY-SA 4.0).
@@ -44,6 +46,12 @@ model Exercise {
   id               Int      @id @default(autoincrement())
   slug             String   @unique
   name             String
+  // Nombre en español: el catálogo viene en inglés y la app es bilingüe. Sin
+  // esto, buscar "banco plano" no encontraba "Bench Press" aunque existiera.
+  nameEs           String?
+  // Texto precalculado para buscar: ambos idiomas, musculo, equipamiento y
+  // sinonimos, en minusculas y sin acentos. Ver src/services/search.js.
+  searchText       String?
   exerciseType     String
   equipment        String
   primaryMuscle    String
@@ -52,6 +60,7 @@ model Exercise {
   frameCount       Int      @default(3)
 
   routineExercises RoutineExercise[]
+  logs             ExerciseLog[]
 
   @@index([primaryMuscle])
   @@index([equipment])
@@ -72,4 +81,65 @@ model GoalImage {
   url    String
   goalId Int?
   goal   Goal?  @relation(fields: [goalId], references: [id])
+}
+
+/*
+  Un entrenamiento realizado. Routine es el PLAN; esto es lo que pasó de verdad.
+
+  routineName se guarda como copia: si despues borras o renombras la rutina, el
+  historial sigue diciendo que entrenaste "Pecho y triceps" ese dia.
+*/
+model WorkoutSession {
+  id          Int       @id @default(autoincrement())
+  personId    Int
+  routineId   Int?
+  routineName String
+
+  /*
+    Fecha en la zona horaria del usuario, "YYYY-MM-DD", enviada por el cliente.
+    Va aparte del timestamp porque el servidor corre en UTC: un entrenamiento a
+    las 22h en Argentina caeria al dia siguiente y la racha se cortaria sola.
+  */
+  localDate   String
+
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime  @default(now())
+
+  /*
+    Nota libre del entrenamiento: "me dolia el hombro", "dormi mal". Es lo que
+    explica un bajon cuando mirás el historial tres semanas despues.
+  */
+  notes       String?
+
+  person      Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
+  routine     Routine?  @relation(fields: [routineId], references: [id], onDelete: SetNull)
+  logs        ExerciseLog[]
+
+  @@index([personId, localDate])
+}
+
+/*
+  Lo que se hizo en un ejercicio dentro de una sesion.
+
+  `name` tambien es copia, por lo mismo: el ejercicio puede ser texto libre o
+  venir del catalogo, y la rutina puede cambiar despues.
+*/
+model ExerciseLog {
+  id            Int    @id @default(autoincrement())
+  sessionId     Int
+  exerciseId    Int?
+  name          String
+  weight        String
+  completedSets Int
+  plannedSets   Int
+  repetitions   String
+  order         Int    @default(0)
+
+  session       WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  exercise      Exercise?      @relation(fields: [exerciseId], references: [id], onDelete: SetNull)
+
+  // La progresion se consulta por ejercicio del catalogo o, si es texto libre,
+  // por nombre.
+  @@index([exerciseId])
+  @@index([name])
 }

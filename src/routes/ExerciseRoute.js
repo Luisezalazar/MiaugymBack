@@ -1,6 +1,7 @@
 const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
+const { palabrasDeConsulta, terms } = require('../services/search')
 
 const { PrismaClient } = pkg
 const router = express.Router();
@@ -19,6 +20,7 @@ const CATALOG_FIELDS = {
     id: true,
     slug: true,
     name: true,
+    nameEs: true,
     equipment: true,
     primaryMuscle: true,
     secondaryMuscles: true,
@@ -27,14 +29,36 @@ const CATALOG_FIELDS = {
     frameCount: true,
 }
 
+/*
+  Agrega musculo y equipamiento en español. Son valores derivados del mismo
+  diccionario que alimenta la busqueda, no columnas: por eso se mapean aca y
+  no se guardan duplicados en la base.
+*/
+const conEtiquetas = (e) => ({
+    ...e,
+    primaryMuscleEs: terms.muscles[e.primaryMuscle] || e.primaryMuscle,
+    equipmentEs: terms.equipment[e.equipment] || e.equipment,
+})
+
 //Listado con busqueda y filtros
 router.get("/getExercises", authMiddleware, async (req, res) => {
     try {
-        const { search, muscle, equipment, limit } = req.query
+        const { search, muscle, equipment, limit, lang } = req.query
 
         const where = {}
         if (search) {
-            where.name = { contains: String(search), mode: 'insensitive' }
+            /*
+              Se exige que TODAS las palabras aparezcan en searchText, que ya
+              trae ambos idiomas, musculo, equipamiento y sinonimos, sin
+              acentos. Asi "banco plano" encuentra "Press de banca plano" y
+              "pecho" devuelve todo el grupo muscular.
+            */
+            const palabras = palabrasDeConsulta(search)
+            if (palabras.length) {
+                where.AND = palabras.map(p => ({
+                    searchText: { contains: p },
+                }))
+            }
         }
         if (muscle) where.primaryMuscle = String(muscle)
         if (equipment) where.equipment = String(equipment)
@@ -42,11 +66,11 @@ router.get("/getExercises", authMiddleware, async (req, res) => {
         const exercises = await prisma.exercise.findMany({
             where,
             select: CATALOG_FIELDS,
-            orderBy: { name: 'asc' },
+            orderBy: lang === 'es' ? [{ nameEs: 'asc' }, { name: 'asc' }] : { name: 'asc' },
             take: Math.min(parseInt(limit) || 100, 300),
         })
 
-        res.json(exercises)
+        res.json(exercises.map(conEtiquetas))
     } catch (error) {
         res.status(500).json({ error: "Error getting exercises", detail: error.message })
     }
@@ -60,12 +84,24 @@ router.get("/getFilters", authMiddleware, async (req, res) => {
             prisma.exercise.groupBy({ by: ['equipment'], _count: true }),
         ])
 
+        // Las etiquetas en español salen de aca y no del front: un solo
+        // diccionario, el mismo que alimenta la busqueda.
         res.json({
             muscles: muscles
-                .map(m => ({ value: m.primaryMuscle, count: m._count }))
+                .map(m => ({
+                    value: m.primaryMuscle,
+                    label: m.primaryMuscle,
+                    labelEs: terms.muscles[m.primaryMuscle] || m.primaryMuscle,
+                    count: m._count,
+                }))
                 .sort((a, b) => b.count - a.count),
             equipment: equipment
-                .map(e => ({ value: e.equipment, count: e._count }))
+                .map(e => ({
+                    value: e.equipment,
+                    label: e.equipment,
+                    labelEs: terms.equipment[e.equipment] || e.equipment,
+                    count: e._count,
+                }))
                 .sort((a, b) => b.count - a.count),
         })
     } catch (error) {
@@ -81,7 +117,7 @@ router.get("/getExercise/:slug", authMiddleware, async (req, res) => {
             select: CATALOG_FIELDS,
         })
         if (!exercise) { return res.status(404).json({ error: "Exercise not found" }) }
-        res.json(exercise)
+        res.json(conEtiquetas(exercise))
     } catch (error) {
         res.status(500).json({ error: "Error getting exercise", detail: error.message })
     }

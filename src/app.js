@@ -9,6 +9,7 @@ const Register = require('./routes/RegisterRoute')
 const routineExercise = require('./routes/RoutineExercises')
 const Goals = require('./routes/GoalRoute')
 const Exercises = require('./routes/ExerciseRoute')
+const Sessions = require('./routes/SessionRoute')
 
 const app = express();
 
@@ -114,6 +115,7 @@ app.use('/api/person', Person)
 app.use('/api/routineExercise', routineExercise)
 app.use('/api/goals', Goals)
 app.use('/api/exercise', Exercises)
+app.use('/api/session', Sessions)
 
 /*
   Solo se levanta el servidor si el archivo se ejecuta directamente.

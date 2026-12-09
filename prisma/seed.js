@@ -14,6 +14,8 @@ require('dotenv').config()
 
 const { PrismaClient } = require('@prisma/client')
 const exercises = require('./data/exercises.json')
+const nombresEs = require('./data/names-es.json')
+const { construirTextoDeBusqueda } = require('../src/services/search')
 
 const prisma = new PrismaClient()
 
@@ -26,6 +28,9 @@ async function main() {
     for (const e of exercises) {
         const data = {
             name: e.name,
+            // Si falta la traduccion queda null y el front cae al ingles.
+            nameEs: nombresEs[e.name] || null,
+            searchText: construirTextoDeBusqueda(e, nombresEs[e.name]),
             exerciseType: e.exerciseType,
             equipment: e.equipment,
             primaryMuscle: e.primaryMuscle,

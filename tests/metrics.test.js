@@ -1,0 +1,154 @@
+/*
+  Tests de volumen y records.
+
+  Funciones puras: se prueban sin base de datos. Los casos interesantes salen
+  de que el peso y las repeticiones son texto libre.
+*/
+const { test, describe } = require('node:test')
+const assert = require('node:assert/strict')
+
+const {
+    pesoNumerico,
+    repsNumericas,
+    volumenDeRegistro,
+    volumenDeSesion,
+    volumenPorMusculo,
+    recordsPorEjercicio,
+} = require('../src/services/metrics')
+
+describe('pesoNumerico', () => {
+
+    test('lee numeros con punto o coma', () => {
+        assert.equal(pesoNumerico('70'), 70)
+        assert.equal(pesoNumerico('7,5'), 7.5)
+        assert.equal(pesoNumerico('7.5'), 7.5)
+    })
+
+    test('descarta lo que no se puede medir', () => {
+        // El campo es texto libre: estos valores existen de verdad en la base.
+        assert.equal(pesoNumerico('corporal'), null)
+        assert.equal(pesoNumerico('banda roja'), null)
+        assert.equal(pesoNumerico(''), null)
+        assert.equal(pesoNumerico(null), null)
+    })
+
+    test('descarta el cero: no aporta volumen', () => {
+        assert.equal(pesoNumerico('0'), null)
+    })
+})
+
+describe('repsNumericas', () => {
+
+    test('toma el extremo bajo de un rango', () => {
+        // "8-10" es el formato habitual: se toma 8, el conservador.
+        assert.equal(repsNumericas('8-10'), 8)
+    })
+
+    test('lee un numero suelto', () => {
+        assert.equal(repsNumericas('12'), 12)
+    })
+
+    test('devuelve null si no hay numero', () => {
+        assert.equal(repsNumericas('al fallo'), null)
+    })
+})
+
+describe('volumenDeRegistro', () => {
+
+    test('peso x series x repeticiones', () => {
+        assert.equal(volumenDeRegistro({ weight: '60', completedSets: 4, repetitions: '10' }), 2400)
+    })
+
+    test('con rango usa el extremo bajo', () => {
+        assert.equal(volumenDeRegistro({ weight: '60', completedSets: 4, repetitions: '8-10' }), 1920)
+    })
+
+    test('peso corporal no suma volumen en vez de contar como cero peso', () => {
+        /*
+          Devolver 0 es correcto: no se puede inventar cuanto pesa la persona.
+          Lo importante es que no rompa ni ensucie el total con NaN.
+        */
+        const v = volumenDeRegistro({ weight: 'corporal', completedSets: 4, repetitions: '10' })
+        assert.equal(v, 0)
+        assert.ok(Number.isFinite(v))
+    })
+
+    test('series sin completar no suman', () => {
+        assert.equal(volumenDeRegistro({ weight: '60', completedSets: 0, repetitions: '10' }), 0)
+    })
+})
+
+describe('volumenDeSesion', () => {
+
+    test('suma los registros medibles e ignora el resto', () => {
+        const logs = [
+            { weight: '60', completedSets: 4, repetitions: '10' },   // 2400
+            { weight: 'corporal', completedSets: 3, repetitions: '12' }, // 0
+            { weight: '20', completedSets: 3, repetitions: '12' },   // 720
+        ]
+        assert.equal(volumenDeSesion(logs), 3120)
+    })
+
+    test('una sesion vacia da cero', () => {
+        assert.equal(volumenDeSesion([]), 0)
+    })
+})
+
+describe('volumenPorMusculo', () => {
+
+    test('agrupa por musculo primario', () => {
+        const logs = [
+            { weight: '60', completedSets: 4, repetitions: '10', exercise: { primaryMuscle: 'Chest' } },
+            { weight: '40', completedSets: 4, repetitions: '10', exercise: { primaryMuscle: 'Chest' } },
+            { weight: '80', completedSets: 3, repetitions: '10', exercise: { primaryMuscle: 'Back' } },
+        ]
+        const r = volumenPorMusculo(logs)
+        assert.equal(r.Chest, 4000)
+        assert.equal(r.Back, 2400)
+    })
+
+    test('los ejercicios escritos a mano no se pierden del total', () => {
+        // Sin catalogo no hay musculo, pero el volumen tiene que seguir contando.
+        const logs = [{ weight: '50', completedSets: 2, repetitions: '10', exercise: null }]
+        const r = volumenPorMusculo(logs)
+        assert.equal(r.__sin_clasificar__, 1000)
+    })
+})
+
+describe('recordsPorEjercicio', () => {
+
+    const log = (name, weight, localDate, completedSets = 4) =>
+        ({ name, weight, completedSets, repetitions: '8', session: { localDate } })
+
+    test('se queda con el peso mas alto', () => {
+        const r = recordsPorEjercicio([
+            log('Press de banca plano', '60', '2026-12-01'),
+            log('Press de banca plano', '75', '2026-12-08'),
+            log('Press de banca plano', '70', '2026-12-09'),
+        ])
+        assert.equal(r['Press de banca plano'].weight, 75)
+        assert.equal(r['Press de banca plano'].localDate, '2026-12-08')
+    })
+
+    test('anotar un peso sin hacer ninguna serie no es un record', () => {
+        const r = recordsPorEjercicio([
+            log('Sentadilla', '100', '2026-12-09', 0),
+            log('Sentadilla', '80', '2026-12-08', 3),
+        ])
+        assert.equal(r['Sentadilla'].weight, 80)
+    })
+
+    test('ignora los pesos no medibles', () => {
+        const r = recordsPorEjercicio([log('Dominada', 'corporal', '2026-12-09')])
+        assert.equal(r['Dominada'], undefined)
+    })
+
+    test('separa cada ejercicio', () => {
+        const r = recordsPorEjercicio([
+            log('Sentadilla', '100', '2026-12-09'),
+            log('Peso muerto', '120', '2026-12-09'),
+        ])
+        assert.equal(r['Sentadilla'].weight, 100)
+        assert.equal(r['Peso muerto'].weight, 120)
+    })
+})
