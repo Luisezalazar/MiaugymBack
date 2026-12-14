@@ -80,7 +80,9 @@ model GoalImage {
   id     Int    @id @default(autoincrement())
   url    String
   goalId Int?
-  goal   Goal?  @relation(fields: [goalId], references: [id])
+  // Cascade: antes era SET NULL, y al borrar un registro sus fotos quedaban
+  // en la tabla sin dueño. El codigo decia "cascades" pero no era cierto.
+  goal   Goal?  @relation(fields: [goalId], references: [id], onDelete: Cascade)
 }
 
 /*
@@ -132,6 +134,13 @@ model ExerciseLog {
   weight        String
   completedSets Int
   plannedSets   Int
+  /*
+    Peso de cada serie hecha, en orden: ["60", "60", "62,5"]. Texto, igual
+    que `weight`, porque conviven numeros con "corporal" o "banda".
+    Vacio en los registros anteriores a esta columna: esos usan weight x
+    completedSets. Cuando hay series, `weight` guarda la mas pesada.
+  */
+  setWeights    String[] @default([])
   repetitions   String
   order         Int    @default(0)
 

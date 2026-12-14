@@ -4,6 +4,7 @@ const authMiddleware = require('../middleware/authMiddleware')
 const { calcularRachas, calcularPuntos } = require('../services/streak')
 const { volumenDeSesion, volumenPorMusculo, recordsPorEjercicio } = require('../services/metrics')
 const { terms } = require('../services/search')
+const { normalizarRegistro } = require('../services/sessionLogs')
 
 const { PrismaClient } = pkg
 const router = express.Router();
@@ -54,15 +55,7 @@ router.post("/finishSession", authMiddleware, async (req, res) => {
                 notes: notes ? String(notes).slice(0, 1000) : null,
                 startedAt: startedAt ? new Date(startedAt) : undefined,
                 logs: {
-                    create: logs.map((l, index) => ({
-                        name: String(l.name || '').slice(0, 200),
-                        weight: String(l.weight ?? ''),
-                        completedSets: parseInt(l.completedSets) || 0,
-                        plannedSets: parseInt(l.plannedSets) || 0,
-                        repetitions: String(l.repetitions ?? ''),
-                        order: index,
-                        exerciseId: l.exerciseId ? parseInt(l.exerciseId) : null,
-                    })),
+                    create: logs.map(normalizarRegistro),
                 },
             },
             include: { logs: { orderBy: { order: 'asc' } } },
@@ -164,6 +157,7 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
             select: {
                 name: true,
                 weight: true,
+                setWeights: true,
                 completedSets: true,
                 plannedSets: true,
                 session: { select: { localDate: true } },
@@ -179,6 +173,7 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
         for (const l of logs) {
             porNombre[l.name] = {
                 weight: l.weight,
+                setWeights: l.setWeights,
                 completedSets: l.completedSets,
                 plannedSets: l.plannedSets,
                 localDate: l.session.localDate,
@@ -242,15 +237,31 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
 const sesionPropia = (id, personId) =>
     prisma.workoutSession.findFirst({ where: { id: parseInt(id), personId } })
 
-//Editar una sesion ya registrada (corregir pesos, series o la nota)
+//Editar una sesion ya registrada (corregir pesos, series, la nota o la fecha)
 router.put("/updateSession/:id", authMiddleware, async (req, res) => {
     try {
         const propia = await sesionPropia(req.params.id, req.user.id)
         if (!propia) return res.status(404).json({ error: "Session not found" })
 
-        const { notes, logs } = req.body
+        const { notes, logs, localDate } = req.body
         const data = {}
         if (notes !== undefined) data.notes = notes ? String(notes).slice(0, 1000) : null
+
+        // La fecha se puede corregir (un entrenamiento cargado al dia
+        // siguiente, por ejemplo). Mueve la racha, por eso se valida igual
+        // que al crear.
+        if (localDate !== undefined) {
+            if (!FECHA.test(String(localDate))) {
+                return res.status(400).json({ error: "localDate must be a YYYY-MM-DD string" })
+            }
+            data.localDate = String(localDate)
+        }
+
+        // Una lista vacia borraria todos los ejercicios: para eso esta
+        // deleteSession.
+        if (logs !== undefined && (!Array.isArray(logs) || logs.length === 0)) {
+            return res.status(400).json({ error: "logs must be a non-empty array" })
+        }
 
         /*
           Si vienen logs se reemplazan enteros: es un formulario de correccion,
@@ -259,15 +270,7 @@ router.put("/updateSession/:id", authMiddleware, async (req, res) => {
         if (Array.isArray(logs)) {
             data.logs = {
                 deleteMany: {},
-                create: logs.map((l, index) => ({
-                    name: String(l.name || '').slice(0, 200),
-                    weight: String(l.weight ?? ''),
-                    completedSets: parseInt(l.completedSets) || 0,
-                    plannedSets: parseInt(l.plannedSets) || 0,
-                    repetitions: String(l.repetitions ?? ''),
-                    order: index,
-                    exerciseId: l.exerciseId ? parseInt(l.exerciseId) : null,
-                })),
+                create: logs.map(normalizarRegistro),
             }
         }
 
@@ -310,6 +313,7 @@ router.get("/getRecords", authMiddleware, async (req, res) => {
             select: {
                 name: true,
                 weight: true,
+                setWeights: true,
                 completedSets: true,
                 repetitions: true,
                 session: { select: { localDate: true } },

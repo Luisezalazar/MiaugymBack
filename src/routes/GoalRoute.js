@@ -1,8 +1,29 @@
 const express = require('express');
 const pkg = require('@prisma/client');
-const { v2: cloudinary } = require('cloudinary');
 const authMiddleware = require('../middleware/authMiddleware');
-const { uploadToCloudinary, upload } = require('../middleware/cloudinaryUploader');
+/*
+  Se usa a traves del objeto del modulo (cloud.x) y no desestructurado: asi
+  los tests pueden reemplazar la subida y no mandan fotos a Cloudinary.
+*/
+const cloud = require('../middleware/cloudinaryUploader');
+
+const CARPETA = 'miauGym/goals'
+
+/* Sube todos los archivos y devuelve sus URLs. Si uno falla, borra los que
+   ya habian subido: o suben todos o ninguno. */
+const subirTodas = async (archivos) => {
+    const urls = []
+    try {
+        for (const archivo of archivos) {
+            const r = await cloud.uploadToCloudinary(archivo.buffer, CARPETA)
+            urls.push(r.secure_url)
+        }
+        return urls
+    } catch (error) {
+        await cloud.borrarDeCloudinary(urls)
+        throw error
+    }
+}
 
 //Call functions
 const { PrismaClient } = pkg
@@ -10,50 +31,40 @@ const router = express.Router();
 const prisma = new PrismaClient();
 
 //Post //Create
-router.post("/createGoal", upload.array('images', 5), authMiddleware, async (req, res) => {
-    try {
-        const { weight, objective } = req.body
-        const imageFiles = req.files || []
-        const personId = req.user.id
-        if (!weight || !objective) {
-            return res.status(400).json({ error: "All fields are required" })
-        }
+/*
+  authMiddleware va ANTES que la subida: si no, multer recibia y guardaba en
+  memoria los archivos de cualquiera, logueado o no.
 
-        //Create Goal
+  Las fotos se suben antes de tocar la base. Antes se creaba el registro
+  primero: si Cloudinary fallaba, el registro quedaba creado igual pero la
+  respuesta era un error, y al reintentar el usuario terminaba con dos.
+*/
+router.post("/createGoal", authMiddleware, cloud.subirImagenes('images'), async (req, res) => {
+    const { weight, objective } = req.body
+    if (!weight || !objective) {
+        return res.status(400).json({ error: "All fields are required" })
+    }
+
+    let urls = []
+    try {
+        urls = await subirTodas(req.files || [])
+
         const goal = await prisma.goal.create({
             data: {
-                weight,
-                objective,
-                person: { connect: { id: personId } },
+                weight: String(weight).trim(),
+                objective: String(objective).trim().slice(0, 300),
+                person: { connect: { id: req.user.id } },
+                images: { create: urls.map(url => ({ url })) },
             },
+            include: { images: true },
         })
 
-        //Create images Cloudinary
-        const uploadImages = []
-        for (const img of imageFiles) {
-            const uploadResult = await uploadToCloudinary(img.buffer, 'miauGym/goals');
-
-            uploadImages.push({
-                url: uploadResult.secure_url,
-                goalId: goal.id
-            })
-        }
-        //Create record from saved images
-        if (uploadImages.length > 0) {
-            await prisma.goalImage.createMany({ data: uploadImages })
-        }
-        //Send response
-        return res.status(201).json({
-            message: "Goal created",
-            goal: {
-                ...goal,
-                images: uploadImages,
-            },
-        });
-
+        return res.status(201).json({ message: "Goal created", goal })
     } catch (error) {
+        // Si la base fallo despues de subir, las fotos quedarian huerfanas.
+        await cloud.borrarDeCloudinary(urls)
         console.error("Error create goal", error)
-        return res.status(500).json({ error: "Error create goal" })
+        return res.status(500).json({ error: "Error create goal", detail: error.message })
     }
 })
 
@@ -64,7 +75,8 @@ router.get("/getPersonGoals", authMiddleware, async (req, res) => {
         const personId = req.user.id
         const getPersonGoals = await prisma.person.findUnique({
             where: { id: personId },
-            include: { goals: { include: { images: true } } }
+            // Orden por fecha: el comparador necesita saber cual es el antes.
+            include: { goals: { include: { images: { orderBy: { id: 'asc' } } }, orderBy: { date: 'desc' } } }
         })
         if (!getPersonGoals) { return res.status(404).json({ message: 'User not found' }) }
         res.json(getPersonGoals.goals)
@@ -93,83 +105,66 @@ router.get("/getGoal/:id", authMiddleware, async (req, res) => {
 })
 
 //Update
-router.put("/updateGoal/:id", upload.array('images', 5), authMiddleware, async (req, res) => {
+/*
+  Antes las subidas a Cloudinary ocurrian DENTRO de la transaccion, que por
+  defecto vence a los 5 segundos: con varias fotos se cortaba a la mitad. Y
+  las fotos viejas se borraban de Cloudinary antes de confirmar, asi que si
+  la transaccion fallaba quedaban registros apuntando a imagenes inexistentes.
+
+  Orden nuevo: subir -> transaccion solo con la base -> borrar las viejas.
+*/
+router.put("/updateGoal/:id", authMiddleware, cloud.subirImagenes('images'), async (req, res) => {
+    const id = parseInt(req.params.id)
+    const { weight, objective, imagesToDelete } = req.body
+
+    if (!weight || !objective) {
+        return res.status(400).json({ error: "All fields are required" });
+    }
+
+    let idsABorrar = []
     try {
-        const id = parseInt(req.params.id)
-        const { weight, objective, imagesToDelete } = req.body
-        const newImagesFiles = req.files || []
-        const personId = req.user.id
+        idsABorrar = imagesToDelete ? JSON.parse(imagesToDelete) : []
+        if (!Array.isArray(idsABorrar)) throw new Error('not an array')
+        idsABorrar = idsABorrar.map(n => parseInt(n)).filter(Number.isInteger)
+    } catch {
+        return res.status(400).json({ error: "imagesToDelete must be a JSON array of ids" })
+    }
 
-        if (!weight || !objective) {
-            return res.status(400).json({ error: "All fields are required" });
-        }
+    // Control de propiedad: si no es tuyo, no existe.
+    const owned = await prisma.goal.findFirst({ where: { id, personId: req.user.id } })
+    if (!owned) {
+        return res.status(404).json({ error: "Goal not found" })
+    }
 
-        /*
-          Control de propiedad. `personId` se leia del token pero no se usaba:
-          el update apuntaba solo a { id }, asi que cualquier usuario logueado
-          podia editar el registro de peso de otro.
-        */
-        const owned = await prisma.goal.findFirst({
-            where: { id, personId }
-        })
-        if (!owned) {
-            return res.status(404).json({ error: "Goal not found" })
-        }
+    let nuevas = []
+    try {
+        nuevas = await subirTodas(req.files || [])
 
-        const result = await prisma.$transaction(async (prisma) => {
-            //Delete images
-            if (imagesToDelete) {
-                const imageIds = JSON.parse(imagesToDelete)
-                if (imageIds.length > 0) {
-                    const imagesToDeleteDB = await prisma.goalImage.findMany({
-                        where: { id: { in: imageIds }, goalId: id }
-                    })
-                    await prisma.goalImage.deleteMany({
-                        where: { id: { in: imageIds }, goalId: id }
-                    })
-
-                    for (const image of imagesToDeleteDB) {
-                        try {
-                            const urlParts = image.url.split('/');
-                            const fileWithExtension = urlParts[urlParts.length - 1];
-                            const publicId = `miauGym/goals/${fileWithExtension.split('.')[0]}`;
-                            await cloudinary.uploader.destroy(publicId);
-                        } catch (cloudinaryError) {
-                            console.error("Error deleting from Cloudinary:", cloudinaryError);
-                        }
-                    }
-                }
+        const { actualizado, borradas } = await prisma.$transaction(async (tx) => {
+            const borradas = idsABorrar.length
+                ? await tx.goalImage.findMany({ where: { id: { in: idsABorrar }, goalId: id } })
+                : []
+            if (borradas.length) {
+                await tx.goalImage.deleteMany({ where: { id: { in: borradas.map(b => b.id) } } })
             }
-
-            // Subir nuevas imágenes
-            if (newImagesFiles.length > 0) {
-                const uploadImages = [];
-                for (let i = 0; i < newImagesFiles.length; i++) {
-                    const uploadResult = await uploadToCloudinary(newImagesFiles[i].buffer, 'miauGym/goals');
-                    uploadImages.push({
-                        url: uploadResult.secure_url,
-                        goalId: id
-                    });
-                }
-
-                await prisma.goalImage.createMany({ data: uploadImages });
+            if (nuevas.length) {
+                await tx.goalImage.createMany({ data: nuevas.map(url => ({ url, goalId: id })) })
             }
-
-            // Actualizar goal
-            const updatedGoal = await prisma.goal.update({
+            const actualizado = await tx.goal.update({
                 where: { id },
-                data: { weight, objective },
-                include: { images: true }
-            });
-            return updatedGoal;
+                data: { weight: String(weight).trim(), objective: String(objective).trim().slice(0, 300) },
+                include: { images: { orderBy: { id: 'asc' } } },
+            })
+            return { actualizado, borradas }
         })
-        res.json(result);
 
-
-
+        // Recien ahora, con la base confirmada, se borran las fotos viejas.
+        await cloud.borrarDeCloudinary(borradas.map(b => b.url))
+        res.json(actualizado)
     } catch (error) {
-        console.error("Error updating goal:", error);
-        res.status(500).json({ error: "Error updating goal", details: error });
+        await cloud.borrarDeCloudinary(nuevas)
+        console.error("Error updating goal:", error)
+        res.status(500).json({ error: "Error updating goal", detail: error.message })
     }
 })
 
@@ -184,35 +179,18 @@ router.delete("/deleteGoal/:id", authMiddleware, async (req, res) => {
             where: { id, personId: req.user.id },
             include: { images: true }
         });
-
         if (!goal) return res.status(404).json({ error: "Goal not found" });
 
-        // Delete images from Cloudinary
-        for (const image of goal.images) {
-            try {
-                const urlParts = image.url.split('/');
-                const fileWithExtension = urlParts[urlParts.length - 1];
-                const publicId = `miauGym/goals/${fileWithExtension.split('.')[0]}`;
-                await cloudinary.uploader.destroy(publicId);
-            } catch (cloudinaryError) {
-                console.error("Error deleting from Cloudinary:", cloudinaryError);
-            }
-        }
-
-        // Delete goal (cascades images in DB)
-        const deletedGoal = await prisma.goal.delete({
-            where: { id }
-        });
+        // Primero la base (las imagenes caen por cascada), despues Cloudinary:
+        // si la base falla, las fotos siguen existiendo y nada queda roto.
+        const deletedGoal = await prisma.goal.delete({ where: { id } });
+        await cloud.borrarDeCloudinary(goal.images.map(i => i.url))
 
         res.json(deletedGoal);
-
     } catch (error) {
-        if (error.code === "P2003") return res.status(500).json({ error: "Goal is linked to other objects" });
-        res.status(500).json({ error: "Error deleting goal", details: error });
+        res.status(500).json({ error: "Error deleting goal", detail: error.message });
     }
 });
-
-
 
 
 module.exports = router;

@@ -152,3 +152,24 @@ describe('recordsPorEjercicio', () => {
         assert.equal(r['Peso muerto'].weight, 120)
     })
 })
+
+describe('volumenDeRegistro con peso por serie', () => {
+
+    test('suma serie por serie en vez de multiplicar por la mas pesada', () => {
+        // (60 + 60 + 62,5) x 8 = 1460, no 62,5 x 3 x 8 = 1500
+        const v = volumenDeRegistro({
+            setWeights: ['60', '60', '62,5'], weight: '62,5', completedSets: 3, repetitions: '8',
+        })
+        assert.equal(v, 1460)
+    })
+
+    test('una serie no medible suma cero sin romper el total', () => {
+        const v = volumenDeRegistro({ setWeights: ['20', 'corporal', '20'], repetitions: '10' })
+        assert.equal(v, 400)
+    })
+
+    test('sin series usa la formula anterior (registros viejos)', () => {
+        const v = volumenDeRegistro({ setWeights: [], weight: '60', completedSets: 4, repetitions: '10' })
+        assert.equal(v, 2400)
+    })
+})

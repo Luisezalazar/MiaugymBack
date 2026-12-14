@@ -33,9 +33,20 @@ const repsNumericas = (repetitions) => {
  * medible (peso corporal, bandas): no se puede inventar un numero.
  */
 const volumenDeRegistro = (log) => {
-    const peso = pesoNumerico(log.weight)
     const reps = repsNumericas(log.repetitions)
-    if (peso === null || reps === null) return 0
+    if (reps === null) return 0
+
+    /*
+      Con peso por serie se suma cada una: 60 + 60 + 62,5 no es lo mismo que
+      62,5 x 3. Las series no medibles ("corporal") suman cero.
+    */
+    if (Array.isArray(log.setWeights) && log.setWeights.length > 0) {
+        const total = log.setWeights.reduce((acc, w) => acc + (pesoNumerico(w) ?? 0), 0)
+        return total * reps
+    }
+
+    const peso = pesoNumerico(log.weight)
+    if (peso === null) return 0
     return peso * (log.completedSets || 0) * reps
 }
 

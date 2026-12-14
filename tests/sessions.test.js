@@ -1,0 +1,159 @@
+/*
+  Tests de integracion de las rutas de entrenamiento.
+
+  Hasta ahora solo estaban probadas las funciones puras (rachas, volumen); el
+  recorrido completo por la API no tenia ningun test.
+*/
+const { test, describe, before, after } = require('node:test')
+const assert = require('node:assert/strict')
+const { api, startServer, stopServer, createUser, resetDatabase } = require('./helpers')
+
+describe('Entrenamientos', () => {
+
+    before(async () => {
+        await startServer()
+        await resetDatabase()
+    })
+
+    after(stopServer)
+
+    test('guarda el peso de cada serie y deriva el resto', async () => {
+        const { token } = await createUser('ses_series')
+        const r = await api('/session/finishSession', {
+            method: 'POST', token,
+            body: {
+                routineName: 'Lunes', localDate: '2026-12-14',
+                logs: [{ name: 'Press de banca plano', setWeights: ['60', '60', '62,5'], plannedSets: 4, repetitions: '8' }],
+            },
+        })
+        assert.equal(r.status, 201)
+        const log = r.body.logs[0]
+        assert.deepEqual(log.setWeights, ['60', '60', '62,5'])
+        assert.equal(log.completedSets, 3)
+        assert.equal(log.weight, '62,5')
+    })
+
+    test('"la vez pasada" devuelve las series', async () => {
+        const { token } = await createUser('ses_ultima')
+        await api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate: '2026-12-10', logs: [{ name: 'Sentadilla', setWeights: ['80', '80'], repetitions: '5' }] },
+        })
+        await api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate: '2026-12-13', logs: [{ name: 'Sentadilla', setWeights: ['85', '85', '90'], repetitions: '5' }] },
+        })
+
+        const r = await api('/session/getLastLogs', { token })
+        assert.equal(r.status, 200)
+        assert.deepEqual(r.body['Sentadilla'].setWeights, ['85', '85', '90'])
+        assert.equal(r.body['Sentadilla'].localDate, '2026-12-13')
+    })
+
+    test('el record usa la mejor serie y el volumen suma serie por serie', async () => {
+        const { token } = await createUser('ses_record')
+        await api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate: '2026-12-14', logs: [{ name: 'Peso muerto', setWeights: ['100', '110', '120'], repetitions: '5' }] },
+        })
+        const r = await api('/session/getRecords', { token })
+        assert.equal(r.body.records[0].weight, 120)
+        assert.equal(r.body.totalVolume, (100 + 110 + 120) * 5)
+    })
+
+    test('sigue aceptando el formato anterior sin series', async () => {
+        const { token } = await createUser('ses_viejo')
+        const r = await api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate: '2026-12-14', logs: [{ name: 'Remo', weight: '50', completedSets: 3, plannedSets: 4, repetitions: '10' }] },
+        })
+        assert.equal(r.status, 201)
+        assert.equal(r.body.logs[0].completedSets, 3)
+        assert.deepEqual(r.body.logs[0].setWeights, [])
+    })
+
+    test('editar la sesion corrige el peso de una serie', async () => {
+        const { token } = await createUser('ses_editar')
+        const creada = await api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate: '2026-12-14', logs: [{ name: 'Curl', setWeights: ['12', '12'], repetitions: '10' }] },
+        })
+        const r = await api(`/session/updateSession/${creada.body.id}`, {
+            method: 'PUT', token,
+            body: { logs: [{ name: 'Curl', setWeights: ['12', '14', '14'], repetitions: '10' }] },
+        })
+        assert.equal(r.status, 200)
+        assert.deepEqual(r.body.logs[0].setWeights, ['12', '14', '14'])
+        assert.equal(r.body.logs[0].weight, '14')
+        assert.equal(r.body.logs[0].completedSets, 3)
+    })
+
+    test('no se puede editar la sesion de otro usuario', async () => {
+        const duenio = await createUser('ses_duenio')
+        const intruso = await createUser('ses_intruso')
+        const creada = await api('/session/finishSession', {
+            method: 'POST', token: duenio.token,
+            body: { localDate: '2026-12-14', logs: [{ name: 'Curl', setWeights: ['12'], repetitions: '10' }] },
+        })
+        const r = await api(`/session/updateSession/${creada.body.id}`, {
+            method: 'PUT', token: intruso.token, body: { notes: 'hackeado' },
+        })
+        assert.equal(r.status, 404)
+    })
+
+    test('editar cambia la fecha, la nota y las series sin tocar lo demas', async () => {
+        const { token } = await createUser('ses_fecha')
+        const creada = await api('/session/finishSession', {
+            method: 'POST', token,
+            body: {
+                localDate: '2026-12-14', routineName: 'Lunes', notes: 'vieja',
+                logs: [
+                    { name: 'Press', setWeights: ['80', '80'], plannedSets: 3, repetitions: '8' },
+                    { name: 'Remo', setWeights: ['50'], plannedSets: 3, repetitions: '10' },
+                ],
+            },
+        })
+        const r = await api(`/session/updateSession/${creada.body.id}`, {
+            method: 'PUT', token,
+            body: {
+                localDate: '2026-12-13', notes: 'nueva',
+                logs: [
+                    { name: 'Press', setWeights: ['80', '82,5', '82,5'], plannedSets: 3, repetitions: '8' },
+                    { name: 'Remo', setWeights: ['50', '50'], plannedSets: 3, repetitions: '10' },
+                ],
+            },
+        })
+        assert.equal(r.status, 200)
+        assert.equal(r.body.localDate, '2026-12-13')
+        assert.equal(r.body.notes, 'nueva')
+        assert.equal(r.body.routineName, 'Lunes')
+        assert.deepEqual(r.body.logs.map(l => l.name), ['Press', 'Remo'])
+        assert.equal(r.body.logs[0].weight, '82,5')
+        assert.equal(r.body.logs[1].completedSets, 2)
+
+        // La racha se recalcula con la fecha nueva.
+        const stats = await api('/session/getStats?today=2026-12-14', { token })
+        assert.equal(stats.body.entrenoHoy, false)
+        assert.equal(stats.body.rachaActual, 1)
+    })
+
+    test('editar rechaza una fecha invalida o una lista de ejercicios vacia', async () => {
+        const { token } = await createUser('ses_invalida')
+        const creada = await api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate: '2026-12-14', logs: [{ name: 'Curl', setWeights: ['12'], repetitions: '10' }] },
+        })
+        const url = `/session/updateSession/${creada.body.id}`
+
+        const malaFecha = await api(url, { method: 'PUT', token, body: { localDate: '14/12/2026' } })
+        assert.equal(malaFecha.status, 400)
+
+        const vacia = await api(url, { method: 'PUT', token, body: { logs: [] } })
+        assert.equal(vacia.status, 400)
+
+        // Nada de lo anterior la modifico.
+        const sesiones = await api('/session/getSessions', { token })
+        assert.equal(sesiones.body[0].localDate, '2026-12-14')
+        assert.equal(sesiones.body[0].logs.length, 1)
+    })
+})
