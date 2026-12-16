@@ -1,6 +1,5 @@
 {
   "_comment": "Músculos y equipamiento en español, y sinónimos de gimnasio. Alimentan el campo de búsqueda y los filtros del front.",
-
   "muscles": {
     "Chest": "Pecho",
     "Shoulders": "Hombros",
@@ -23,7 +22,6 @@
     "Mobility": "Movilidad",
     "Hips": "Caderas"
   },
-
   "equipment": {
     "Bodyweight": "Peso corporal",
     "Dumbbell": "Mancuernas",
@@ -43,35 +41,173 @@
     "Chair": "Silla",
     "Stability Ball": "Pelota de estabilidad"
   },
-
   "_sinonimos": "Cómo lo dice la gente en el gimnasio. Si el nombre contiene la clave, se agregan esos términos al campo de búsqueda.",
   "synonyms": {
-    "banca": ["banco", "pecho"],
-    "flexion de brazos": ["lagartija", "pechada", "push up"],
-    "flexion": ["lagartija", "pechada"],
-    "dominada": ["pull up"],
-    "sentadilla": ["squat", "pierna"],
-    "peso muerto": ["deadlift"],
-    "mancuerna": ["dumbbell"],
-    "barra": ["barbell"],
-    "polea": ["cable", "maquina"],
-    "maquina": ["machine"],
-    "banda": ["elastico", "goma"],
-    "pesa rusa": ["kettlebell"],
-    "multipower": ["smith", "jaula"],
-    "curl de biceps": ["biceps", "brazo"],
-    "curl femoral": ["femoral", "isquio"],
-    "elevacion de talones": ["gemelo", "pantorrilla"],
-    "press militar": ["hombro"],
-    "jalon": ["dorsal", "espalda"],
-    "remo": ["espalda"],
-    "plancha": ["abdominal", "core"],
-    "abdominal": ["abs", "core"],
-    "zancada": ["estocada", "lunge"],
-    "empuje de cadera": ["gluteo", "hip thrust"],
-    "puente de gluteos": ["gluteo"],
-    "fondo": ["dip", "triceps"],
-    "extension de triceps": ["triceps"],
-    "estiramiento": ["elongacion", "stretch"]
+    "banca": [
+      "banco",
+      "pecho"
+    ],
+    "flexion de brazos": [
+      "lagartija",
+      "pechada",
+      "push up"
+    ],
+    "flexion": [
+      "lagartija",
+      "pechada"
+    ],
+    "dominada": [
+      "pull up"
+    ],
+    "sentadilla": [
+      "squat",
+      "pierna"
+    ],
+    "peso muerto": [
+      "deadlift"
+    ],
+    "mancuerna": [
+      "dumbbell"
+    ],
+    "barra": [
+      "barbell"
+    ],
+    "polea": [
+      "cable",
+      "maquina"
+    ],
+    "maquina": [
+      "machine"
+    ],
+    "banda": [
+      "elastico",
+      "goma"
+    ],
+    "pesa rusa": [
+      "kettlebell"
+    ],
+    "multipower": [
+      "smith",
+      "jaula"
+    ],
+    "curl de biceps": [
+      "biceps",
+      "brazo"
+    ],
+    "curl femoral": [
+      "camilla",
+      "femoral",
+      "femorales",
+      "isquio"
+    ],
+    "elevacion de talones": [
+      "gemelo",
+      "pantorrilla"
+    ],
+    "press militar": [
+      "hombro"
+    ],
+    "jalon": [
+      "dorsal",
+      "espalda"
+    ],
+    "remo": [
+      "espalda"
+    ],
+    "plancha": [
+      "abdominal",
+      "core"
+    ],
+    "abdominal": [
+      "abs",
+      "core"
+    ],
+    "zancada": [
+      "estocada",
+      "lunge"
+    ],
+    "empuje de cadera": [
+      "gluteo",
+      "hip thrust"
+    ],
+    "puente de gluteos": [
+      "gluteo"
+    ],
+    "fondo": [
+      "dip",
+      "triceps"
+    ],
+    "extension de triceps": [
+      "triceps"
+    ],
+    "estiramiento": [
+      "elongacion",
+      "stretch"
+    ],
+    "predicador": [
+      "banco scott",
+      "preacher",
+      "scott"
+    ],
+    "curl arana": [
+      "spider"
+    ],
+    "contractor de pecho": [
+      "aperturas en maquina",
+      "mariposa",
+      "pec deck",
+      "peck deck"
+    ],
+    "cruce en polea": [
+      "crossover",
+      "cruces"
+    ],
+    "elevacion lateral": [
+      "laterales",
+      "vuelo lateral",
+      "vuelos laterales"
+    ],
+    "elevacion frontal": [
+      "frontales",
+      "vuelo frontal",
+      "vuelos frontales"
+    ],
+    "apertura posterior": [
+      "pajaro",
+      "pajaros",
+      "vuelos posteriores"
+    ],
+    "prensa de piernas": [
+      "leg press",
+      "prensa 45"
+    ],
+    "extension de cuadriceps": [
+      "silla de cuadriceps",
+      "sillon",
+      "sillon de cuadriceps"
+    ],
+    "peso muerto rumano": [
+      "piernas rigidas",
+      "rdl"
+    ],
+    "encogimiento de hombros": [
+      "shrug",
+      "trapecio"
+    ],
+    "remo al menton": [
+      "remo parado",
+      "upright"
+    ],
+    "patada de triceps": [
+      "kickback"
+    ],
+    "jalon al pecho": [
+      "dorsalera",
+      "polea al pecho"
+    ],
+    "extension de triceps en polea": [
+      "pushdown",
+      "triceps en polea"
+    ]
   }
 }

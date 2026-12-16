@@ -158,6 +158,7 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
                 name: true,
                 weight: true,
                 setWeights: true,
+                unit: true,
                 completedSets: true,
                 plannedSets: true,
                 session: { select: { localDate: true } },
@@ -174,6 +175,7 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
             porNombre[l.name] = {
                 weight: l.weight,
                 setWeights: l.setWeights,
+                unit: l.unit,
                 completedSets: l.completedSets,
                 plannedSets: l.plannedSets,
                 localDate: l.session.localDate,
@@ -209,6 +211,7 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
             where,
             select: {
                 weight: true,
+                unit: true,
                 completedSets: true,
                 plannedSets: true,
                 repetitions: true,
@@ -221,6 +224,7 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
         res.json(logs.map(l => ({
             localDate: l.session.localDate,
             weight: l.weight,
+            unit: l.unit,
             completedSets: l.completedSets,
             plannedSets: l.plannedSets,
             repetitions: l.repetitions,
@@ -314,6 +318,7 @@ router.get("/getRecords", authMiddleware, async (req, res) => {
                 name: true,
                 weight: true,
                 setWeights: true,
+                unit: true,
                 completedSets: true,
                 repetitions: true,
                 session: { select: { localDate: true } },
@@ -337,7 +342,7 @@ router.get("/getRecords", authMiddleware, async (req, res) => {
         res.json({
             records: Object.entries(records)
                 .map(([name, r]) => ({ name, ...r }))
-                .sort((a, b) => b.weight - a.weight),
+                .sort((a, b) => b.weightKg - a.weightKg),
             volumeByMuscle: musculos,
             totalVolume: Math.round(volumenDeSesion(logs)),
         })

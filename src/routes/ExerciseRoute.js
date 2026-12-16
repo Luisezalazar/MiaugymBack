@@ -1,7 +1,8 @@
 const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
-const { palabrasDeConsulta, terms } = require('../services/search')
+const { terms } = require('../services/search')
+const { indexar, buscar } = require('../services/ranking')
 
 const { PrismaClient } = pkg
 const router = express.Router();
@@ -40,34 +41,67 @@ const conEtiquetas = (e) => ({
     equipmentEs: terms.equipment[e.equipment] || e.equipment,
 })
 
-//Listado con busqueda y filtros
+/*
+  Indice de busqueda en memoria. El catalogo no lo edita nadie desde la app
+  (cambia solo con el seed), asi que se arma una vez y se renueva cada tanto
+  por si se reseedea con el servidor andando.
+*/
+const VIGENCIA_MS = 10 * 60 * 1000
+let indice = null
+let indiceDesde = 0
+
+const obtenerIndice = async () => {
+    if (indice && Date.now() - indiceDesde < VIGENCIA_MS) return indice
+    const filas = await prisma.exercise.findMany({ select: { ...CATALOG_FIELDS, searchText: true } })
+    indice = filas.map(indexar)
+    indiceDesde = Date.now()
+    return indice
+}
+
+// "Chest,Shoulders" -> ['Chest', 'Shoulders']. La figura del cuerpo agrupa
+// musculos: tocar la espalda busca Back, Lats y Upper Back a la vez.
+const listaDeMusculos = (muscle) =>
+    String(muscle || '').split(',').map(m => m.trim()).filter(Boolean)
+
+const sinTextoDeBusqueda = ({ searchText: _searchText, ...resto }) => resto
+
+/*
+  Listado con busqueda y filtros.
+
+  Sin texto: filtro y orden alfabetico, como siempre. Con texto: orden por
+  relevancia y, al final, ejercicios parecidos marcados con match: 'similar'
+  (ver services/ranking.js). Los directos llevan match: 'direct'.
+*/
 router.get("/getExercises", authMiddleware, async (req, res) => {
     try {
-        const { search, muscle, equipment, limit, lang } = req.query
+        const { search, equipment, limit, lang } = req.query
+        const musculos = listaDeMusculos(req.query.muscle)
+        const tope = Math.min(parseInt(limit) || 100, 300)
+
+        if (search && String(search).trim()) {
+            const pasaFiltros = (e) =>
+                (musculos.length === 0 || musculos.includes(e.primaryMuscle)) &&
+                (!equipment || e.equipment === String(equipment))
+
+            const { directos, parecidos } = buscar(await obtenerIndice(), String(search))
+            const resultado = [
+                ...directos.filter(pasaFiltros).map(e => ({ ...e, match: 'direct' })),
+                ...parecidos.filter(pasaFiltros).map(e => ({ ...e, match: 'similar' })),
+            ].slice(0, tope)
+
+            return res.json(resultado.map(sinTextoDeBusqueda).map(conEtiquetas))
+        }
 
         const where = {}
-        if (search) {
-            /*
-              Se exige que TODAS las palabras aparezcan en searchText, que ya
-              trae ambos idiomas, musculo, equipamiento y sinonimos, sin
-              acentos. Asi "banco plano" encuentra "Press de banca plano" y
-              "pecho" devuelve todo el grupo muscular.
-            */
-            const palabras = palabrasDeConsulta(search)
-            if (palabras.length) {
-                where.AND = palabras.map(p => ({
-                    searchText: { contains: p },
-                }))
-            }
-        }
-        if (muscle) where.primaryMuscle = String(muscle)
+        if (musculos.length === 1) where.primaryMuscle = musculos[0]
+        if (musculos.length > 1) where.primaryMuscle = { in: musculos }
         if (equipment) where.equipment = String(equipment)
 
         const exercises = await prisma.exercise.findMany({
             where,
             select: CATALOG_FIELDS,
             orderBy: lang === 'es' ? [{ nameEs: 'asc' }, { name: 'asc' }] : { name: 'asc' },
-            take: Math.min(parseInt(limit) || 100, 300),
+            take: tope,
         })
 
         res.json(exercises.map(conEtiquetas))

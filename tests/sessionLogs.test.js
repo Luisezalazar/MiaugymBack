@@ -53,3 +53,10 @@ describe('normalizarRegistro con peso por serie', () => {
         assert.equal(r.completedSets, 0)
     })
 })
+
+test('la unidad se guarda normalizada', () => {
+    const { normalizarRegistro } = require('../src/services/sessionLogs')
+    assert.equal(normalizarRegistro({ name: 'Polea', setWeights: ['50'], unit: 'LB' }, 0).unit, 'lb')
+    assert.equal(normalizarRegistro({ name: 'Polea', setWeights: ['50'], unit: 'stone' }, 0).unit, 'kg')
+    assert.equal(normalizarRegistro({ name: 'Polea', setWeights: ['50'] }, 0).unit, 'kg')
+})

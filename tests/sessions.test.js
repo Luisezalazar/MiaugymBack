@@ -157,3 +157,28 @@ describe('Entrenamientos', () => {
         assert.equal(sesiones.body[0].logs.length, 1)
     })
 })
+
+describe('Entrenamientos en libras', () => {
+    before(async () => { await startServer() })
+    after(stopServer)
+
+    test('guarda la unidad y el record compara en kg', async () => {
+        const { token } = await createUser('ses_libras')
+        const guardar = (localDate, setWeights, unit) => api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate, logs: [{ name: 'Polea', setWeights, unit, plannedSets: 3, repetitions: '10' }] },
+        })
+        const a = await guardar('2026-12-10', ['100', '100'], 'kg')
+        assert.equal(a.body.logs[0].unit, 'kg')
+        const b = await guardar('2026-12-12', ['200', '200'], 'lb')   // 90,7 kg
+        assert.equal(b.body.logs[0].unit, 'lb')
+
+        const ultimos = await api('/session/getLastLogs', { token })
+        assert.equal(ultimos.body.Polea.unit, 'lb')
+
+        const rec = await api('/session/getRecords', { token })
+        const polea = rec.body.records.find(r => r.name === 'Polea')
+        assert.equal(polea.weight, 100)
+        assert.equal(polea.unit, 'kg')
+    })
+})

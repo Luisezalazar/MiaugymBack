@@ -124,6 +124,38 @@ router.put("/updateRoutineExercise/:id", authMiddleware, async (req, res) => {
     }
 })
 
+/*
+  Vincular (o desvincular) un ejercicio de la rutina con el catalogo.
+
+  Un ejercicio escrito a mano no tiene ilustracion. Desde el entrenamiento se
+  puede buscar su equivalente en el catalogo y vincularlo sin editar toda la
+  rutina. Solo cambia el vinculo: el nombre, el peso y las series quedan como
+  estaban. exerciseId null lo desvincula.
+*/
+router.patch("/linkExercise/:id", authMiddleware, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id)
+        const owned = await findOwnedExercise(id, req.user.id)
+        if (!owned) { return res.status(404).json({ error: "There is no data" }) }
+
+        const { exerciseId } = req.body
+        let catalogo = null
+        if (exerciseId != null) {
+            catalogo = await prisma.exercise.findUnique({ where: { id: parseInt(exerciseId) } })
+            if (!catalogo) { return res.status(400).json({ error: "Catalog exercise not found" }) }
+        }
+
+        const actualizado = await prisma.routineExercise.update({
+            where: { id },
+            data: { exerciseId: catalogo ? catalogo.id : null },
+            include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+        })
+        res.json(actualizado)
+    } catch (error) {
+        res.status(500).json({ error: "Error linking exercise", detail: error.message })
+    }
+})
+
 //Delete by id
 router.delete("/deleteRoutineExercise/:id", authMiddleware, async (req, res) => {
     try {

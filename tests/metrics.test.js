@@ -173,3 +173,34 @@ describe('volumenDeRegistro con peso por serie', () => {
         assert.equal(v, 2400)
     })
 })
+
+describe('Unidades (kg / lb)', () => {
+    const { pesoEnKg, unidad, volumenDeRegistro, recordsPorEjercicio } = require('../src/services/metrics')
+
+    test('convierte libras a kg y normaliza la unidad', () => {
+        assert.equal(unidad('LBS'), 'lb')
+        assert.equal(unidad('cualquiera'), 'kg')
+        assert.equal(unidad(undefined), 'kg')
+        assert.ok(Math.abs(pesoEnKg('100', 'lb') - 45.359237) < 1e-9)
+        assert.equal(pesoEnKg('60', 'kg'), 60)
+        assert.equal(pesoEnKg('corporal', 'lb'), null)
+    })
+
+    test('el volumen en libras se suma en kg', () => {
+        const v = volumenDeRegistro({ setWeights: ['100', '100'], unit: 'lb', repetitions: '10' })
+        assert.ok(Math.abs(v - 2 * 45.359237 * 10) < 1e-6)
+    })
+
+    test('el record compara en kg pero muestra la unidad original', () => {
+        const r = recordsPorEjercicio([
+            { name: 'Prensa', weight: '100', unit: 'kg', completedSets: 3 },
+            { name: 'Prensa', weight: '200', unit: 'lb', completedSets: 3 },   // 90,7 kg: no supera
+            { name: 'Polea', weight: '150', unit: 'lb', completedSets: 2 },
+        ])
+        assert.equal(r.Prensa.weight, 100)
+        assert.equal(r.Prensa.unit, 'kg')
+        assert.equal(r.Polea.weight, 150)
+        assert.equal(r.Polea.unit, 'lb')
+        assert.equal(r.Polea.weightKg, 68)
+    })
+})

@@ -17,6 +17,24 @@ const pesoNumerico = (weight) => {
     return Number.isFinite(n) && n > 0 ? n : null
 }
 
+/*
+  Unidades. Cada registro guarda la suya ("kg" o "lb") porque hay maquinas en
+  libras. Todo lo que compara o suma pesos (volumen, records) pasa a kg: sumar
+  60 kg con 60 lb como si fueran lo mismo da un volumen falso y un record que
+  no existe.
+*/
+const LB_A_KG = 0.45359237
+
+/** "lb", "lbs", "LB" -> "lb"; cualquier otra cosa (o nada) -> "kg". */
+const unidad = (u) => (/^lbs?$/i.test(String(u ?? '').trim()) ? 'lb' : 'kg')
+
+/** Peso en kg, o null si no es medible. */
+const pesoEnKg = (weight, unit) => {
+    const n = pesoNumerico(weight)
+    if (n === null) return null
+    return unidad(unit) === 'lb' ? n * LB_A_KG : n
+}
+
 /**
  * Repeticiones como numero. El campo admite rangos ("8-10") y textos
  * ("al fallo"); de un rango se toma el extremo bajo, que es el conservador.
@@ -27,7 +45,7 @@ const repsNumericas = (repetitions) => {
 }
 
 /**
- * Volumen de un registro: peso x series completadas x repeticiones.
+ * Volumen de un registro, en kg: peso x series completadas x repeticiones.
  *
  * Es la medida estandar de carga de trabajo. Devuelve 0 cuando el peso no es
  * medible (peso corporal, bandas): no se puede inventar un numero.
@@ -41,11 +59,11 @@ const volumenDeRegistro = (log) => {
       62,5 x 3. Las series no medibles ("corporal") suman cero.
     */
     if (Array.isArray(log.setWeights) && log.setWeights.length > 0) {
-        const total = log.setWeights.reduce((acc, w) => acc + (pesoNumerico(w) ?? 0), 0)
+        const total = log.setWeights.reduce((acc, w) => acc + (pesoEnKg(w, log.unit) ?? 0), 0)
         return total * reps
     }
 
-    const peso = pesoNumerico(log.weight)
+    const peso = pesoEnKg(log.weight, log.unit)
     if (peso === null) return 0
     return peso * (log.completedSets || 0) * reps
 }
@@ -77,17 +95,22 @@ const volumenPorMusculo = (logs = []) => {
  * Se agrupa por nombre porque conviven ejercicios del catalogo y escritos a
  * mano, y el nombre esta siempre. Solo cuentan los registros con al menos una
  * serie completada: anotar un peso sin hacerlo no es un record.
+ *
+ * Se compara en kg, pero se devuelve el peso como se anoto (weight + unit):
+ * si lo hiciste en una maquina en libras, el record dice "135 lb".
  */
 const recordsPorEjercicio = (logs = []) => {
     const records = {}
     for (const l of logs) {
-        const peso = pesoNumerico(l.weight)
-        if (peso === null || (l.completedSets || 0) < 1) continue
+        const kg = pesoEnKg(l.weight, l.unit)
+        if (kg === null || (l.completedSets || 0) < 1) continue
 
         const actual = records[l.name]
-        if (!actual || peso > actual.weight) {
+        if (!actual || kg > actual.weightKg) {
             records[l.name] = {
-                weight: peso,
+                weight: pesoNumerico(l.weight),
+                unit: unidad(l.unit),
+                weightKg: Math.round(kg * 10) / 10,
                 localDate: l.session?.localDate || l.localDate || null,
                 completedSets: l.completedSets,
                 repetitions: l.repetitions,
@@ -98,6 +121,9 @@ const recordsPorEjercicio = (logs = []) => {
 }
 
 module.exports = {
+    LB_A_KG,
+    unidad,
+    pesoEnKg,
     pesoNumerico,
     repsNumericas,
     volumenDeRegistro,

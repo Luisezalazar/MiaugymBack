@@ -23,6 +23,8 @@ model RoutineExercise {
   weight      String
   series      Int
   repetitions String
+  // "kg" o "lb". Hay maquinas que vienen en libras: el numero solo no alcanza.
+  unit        String  @default("kg")
   routineId   Int
   order       Int     @default(0)
   exerciseId  Int?
@@ -141,6 +143,9 @@ model ExerciseLog {
     completedSets. Cuando hay series, `weight` guarda la mas pesada.
   */
   setWeights    String[] @default([])
+  // Unidad de todos los pesos del registro: "kg" o "lb". Volumen y records
+  // se calculan siempre en kg (ver services/metrics.js).
+  unit          String   @default("kg")
   repetitions   String
   order         Int    @default(0)
 

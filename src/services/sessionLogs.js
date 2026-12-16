@@ -5,7 +5,7 @@
   peso por serie dejaron de ser tres lineas, y dos copias se terminan
   desincronizando.
 */
-const { pesoNumerico } = require('./metrics')
+const { pesoNumerico, unidad } = require('./metrics')
 
 const MAX_SERIES = 50
 
@@ -47,6 +47,8 @@ const normalizarRegistro = (l, index) => {
         repetitions: String(l.repetitions ?? ''),
         order: index,
         exerciseId: l.exerciseId ? parseInt(l.exerciseId) : null,
+        // Solo "kg" o "lb": cualquier otro valor cae en kg.
+        unit: unidad(l.unit),
     }
 
     if (setWeights.length > 0) {

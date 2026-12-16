@@ -1,6 +1,7 @@
 const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
+const { unidad } = require('../services/metrics')
 
 // Call functions
 const { PrismaClient } = pkg
@@ -27,6 +28,7 @@ router.post("/createRoutine", authMiddleware, async (req, res) => {
                         weight: e.weight,
                         series: parseInt(e.series),
                         repetitions: e.repetitions,
+                        unit: unidad(e.unit),
                         order: index,
                         // Vinculo opcional al catalogo: null si el nombre se
                         // escribio a mano en vez de elegirse de la lista.
@@ -126,6 +128,7 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
                             // update apenas se toca el campo Series.
                             series: parseInt(e.series),
                             repetitions: e.repetitions,
+                            unit: unidad(e.unit),
                             order: index,
                             exerciseId: e.exerciseId ? parseInt(e.exerciseId) : null
                         },
@@ -134,6 +137,7 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
                             weight: e.weight,
                             series: parseInt(e.series),
                             repetitions: e.repetitions,
+                            unit: unidad(e.unit),
                             order: index,
                             exerciseId: e.exerciseId ? parseInt(e.exerciseId) : null
                         }
@@ -180,6 +184,7 @@ router.post("/duplicateRoutine/:id", authMiddleware, async (req, res) => {
                         weight: e.weight,
                         series: e.series,
                         repetitions: e.repetitions,
+                        unit: unidad(e.unit),
                         order: index,
                         exerciseId: e.exerciseId,
                     })),
