@@ -60,6 +60,15 @@ describe('Busqueda por relevancia', () => {
         assert.ok(primero('camilla').startsWith('Curl femoral'))
     })
 
+    test('a igual relevancia gana el ejercicio comun y simple', () => {
+        const primero = (q) => buscar(indice, q).directos[0]?.nameEs
+        assert.equal(primero('press banc'), 'Press de banca plano')
+        assert.equal(primero('curl'), 'Curl de bíceps')
+        assert.equal(primero('remo'), 'Remo con barra')
+        assert.equal(primero('jalon'), 'Jalón al pecho')
+        assert.equal(primero('inclinado mancuernas'), 'Press inclinado con mancuernas')
+    })
+
     test('distancia de edicion', () => {
         assert.equal(distancia('banca', 'vanca', 2), 1)
         assert.equal(distancia('press', 'pres', 2), 1)

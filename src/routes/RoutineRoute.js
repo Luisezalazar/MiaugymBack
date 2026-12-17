@@ -8,11 +8,29 @@ const { PrismaClient } = pkg
 const router = express.Router();
 const prisma = new PrismaClient();
 
+/*
+  Revisa la rutina antes de tocar la base. Antes una serie vacia llegaba
+  como NaN, Prisma la rechazaba y la creacion se quedaba sin respuesta: la
+  app mostraba "Creando rutina..." para siempre. Devuelve el error o null.
+*/
+const errorDeRutina = (name, routineExercise, { alMenosUno = true } = {}) => {
+    if (!String(name ?? '').trim()) return 'Routine name is required'
+    if (!Array.isArray(routineExercise)) return 'routineExercise must be a list'
+    if (alMenosUno && routineExercise.length === 0) return 'At least one exercise is required'
+    for (const e of routineExercise) {
+        if (!String(e?.name ?? '').trim()) return 'Every exercise needs a name'
+        const series = parseInt(e.series)
+        if (!Number.isInteger(series) || series < 1) return 'Series must be a whole number of at least 1'
+    }
+    return null
+}
+
 // Post // Create
 router.post("/createRoutine", authMiddleware, async (req, res) => {
-    console.log(req.body)
     try {
         const { name, routineExercise, duration } = req.body
+        const invalido = errorDeRutina(name, routineExercise)
+        if (invalido) return res.status(400).json({ error: invalido })
 
         const personId = req.user.id
 
@@ -37,14 +55,15 @@ router.post("/createRoutine", authMiddleware, async (req, res) => {
                 },
             },
             include: { routineExercise: {
-                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
                 orderBy: { order: 'asc' }
             }, person: { select: { id: true, user: true, email: true } } }
         })
         res.json(routine)
         console.log("Successfully")
     } catch (error) {
-        console.log("Error creating routine: ", error)
+        console.error("Error creating routine: ", error)
+        res.status(500).json({ error: "Error creating routine" })
     }
 
 })
@@ -57,7 +76,7 @@ router.get("/getRoutine", authMiddleware, async (req, res) => {
         const getRoutine = await prisma.routine.findMany({
             where: { personId: req.user.id },
             include: { routineExercise: {
-                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
                 orderBy: { order: 'asc' }
             } }
         });
@@ -78,7 +97,7 @@ router.get("/getRoutine/:id", authMiddleware, async (req, res) => {
         const getRoutineId = await prisma.routine.findFirst({
             where: { id, personId: req.user.id },
             include: { routineExercise: {
-                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
                 orderBy: { order: 'asc' }
             } }
         })
@@ -110,6 +129,8 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
         if (!owned) {
             return res.status(404).json({ error: "Routine not found" })
         }
+        const invalido = errorDeRutina(name, routineExercise, { alMenosUno: false })
+        if (invalido) return res.status(400).json({ error: invalido })
 
         const updateRoutine = await prisma.routine.update({
             where: { id: routineId },
@@ -145,7 +166,7 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
                 }
             },
             include: { routineExercise: {
-                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
                 orderBy: { order: 'asc' }
             }, person: { select: { id: true, user: true, email: true } } },
         })
@@ -192,7 +213,7 @@ router.post("/duplicateRoutine/:id", authMiddleware, async (req, res) => {
             },
             include: {
                 routineExercise: {
-                    include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+                    include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
                     orderBy: { order: 'asc' },
                 },
             },

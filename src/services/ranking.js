@@ -75,6 +75,17 @@ const ANGULO = /\b(inclin|declin|incline|decline)/
 const palabras = (texto) => normalizar(texto).split(' ').filter(p => p && !VACIAS.has(p))
 
 /** Distancia de edicion, cortando apenas supera `max` (no hace falta mas). */
+// Los mas usados en un gimnasio: desempatan a favor de ellos.
+const POPULARES = new Set([
+    'bench-press', 'incline-bench-press', 'dumbbell-bench-press', 'squat', 'deadlift', 'romanian-deadlift',
+    'overhead-press', 'barbell-row', 'seated-row', 'lat-pulldown', 'pull-up', 'dip', 'bicep-curl',
+    'hammer-curl', 'tricep-pushdown', 'leg-press', 'leg-extension', 'lying-leg-curl', 'hip-thrust',
+    'lateral-raise', 'standing-calf-raise', 'plank', 'crunch', 'push-up', 'walking-lunge',
+    'bulgarian-split-squat', 'cable-fly', 'face-pull', 'incline-dumbbell-press', 'leg-curl', 'seated-leg-curl',
+])
+// "Plano" se suma solo a los press de pecho: no cuenta como palabra de mas.
+const PLANO = new Set(['plano', 'plana', 'flat'])
+
 const distancia = (a, b, max) => {
     if (Math.abs(a.length - b.length) > max) return max + 1
     let anterior = Array.from({ length: b.length + 1 }, (_, i) => i)
@@ -183,7 +194,20 @@ const buscar = (indice, consulta, { maxParecidos = 12 } = {}) => {
         return { ix, puntaje, encontradas }
     })
 
-    const orden = (a, b) => b.puntaje - a.puntaje || a.ix.nombreEs.localeCompare(b.ix.nombreEs)
+    /*
+      A igual relevancia: primero los ejercicios mas comunes, despues la
+      version mas simple (menos palabras que no buscaste: "Press de banca
+      plano" antes que "Press de banca agarre cerrado") y recien despues el
+      orden alfabetico. Asi al escribir "press banc" la primera sugerencia es
+      el press de banca de siempre.
+    */
+    const buscadas = new Set(qs.map(raiz))
+    const sobrantes = (ix) => palabras(ix.nombreEs)
+        .filter(w => !VACIAS.has(w) && !buscadas.has(raiz(w)) && !PLANO.has(w)).length
+    const orden = (a, b) => b.puntaje - a.puntaje
+        || (POPULARES.has(b.ix.e.slug) - POPULARES.has(a.ix.e.slug))
+        || sobrantes(a.ix) - sobrantes(b.ix)
+        || a.ix.nombreEs.localeCompare(b.ix.nombreEs)
 
     let directos = puntuados.filter(r => r.encontradas === qs.length).sort(orden)
 

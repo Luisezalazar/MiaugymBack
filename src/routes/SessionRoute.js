@@ -158,9 +158,11 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
                 name: true,
                 weight: true,
                 setWeights: true,
+                setReps: true,
                 unit: true,
                 completedSets: true,
                 plannedSets: true,
+                repetitions: true,
                 session: { select: { localDate: true } },
             },
             // El orden importa: distinct se queda con la PRIMERA fila de cada
@@ -175,9 +177,11 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
             porNombre[l.name] = {
                 weight: l.weight,
                 setWeights: l.setWeights,
+                setReps: l.setReps,
                 unit: l.unit,
                 completedSets: l.completedSets,
                 plannedSets: l.plannedSets,
+                repetitions: l.repetitions,
                 localDate: l.session.localDate,
             }
         }
@@ -211,6 +215,8 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
             where,
             select: {
                 weight: true,
+                setWeights: true,
+                setReps: true,
                 unit: true,
                 completedSets: true,
                 plannedSets: true,
@@ -224,6 +230,8 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
         res.json(logs.map(l => ({
             localDate: l.session.localDate,
             weight: l.weight,
+            setWeights: l.setWeights,
+            setReps: l.setReps,
             unit: l.unit,
             completedSets: l.completedSets,
             plannedSets: l.plannedSets,
@@ -318,6 +326,7 @@ router.get("/getRecords", authMiddleware, async (req, res) => {
                 name: true,
                 weight: true,
                 setWeights: true,
+                setReps: true,
                 unit: true,
                 completedSets: true,
                 repetitions: true,

@@ -9,6 +9,18 @@ const cloud = require('../middleware/cloudinaryUploader');
 
 const CARPETA = 'miauGym/goals'
 
+/*
+  Peso escrito -> kg. Acepta "78,5" y "78.5" (y "78,5 kg"); cualquier otra
+  cosa es null. Antes el peso era texto libre y no se podia graficar.
+*/
+const pesoKg = (valor) => {
+    const m = String(valor ?? '').trim().replace(',', '.').match(/^(\d{1,3}(?:\.\d{1,2})?)\s*(?:kg)?$/i)
+    if (!m) return null
+    const n = Number(m[1])
+    return n >= 20 && n <= 400 ? n : null
+}
+const nota = (objective) => String(objective ?? '').trim().slice(0, 300)
+
 /* Sube todos los archivos y devuelve sus URLs. Si uno falla, borra los que
    ya habian subido: o suben todos o ninguno. */
 const subirTodas = async (archivos) => {
@@ -41,8 +53,9 @@ const prisma = new PrismaClient();
 */
 router.post("/createGoal", authMiddleware, cloud.subirImagenes('images'), async (req, res) => {
     const { weight, objective } = req.body
-    if (!weight || !objective) {
-        return res.status(400).json({ error: "All fields are required" })
+    const kg = pesoKg(weight)
+    if (kg === null) {
+        return res.status(400).json({ error: "weight must be a number between 20 and 400", code: "badWeight" })
     }
 
     let urls = []
@@ -51,8 +64,9 @@ router.post("/createGoal", authMiddleware, cloud.subirImagenes('images'), async 
 
         const goal = await prisma.goal.create({
             data: {
-                weight: String(weight).trim(),
-                objective: String(objective).trim().slice(0, 300),
+                weight: String(kg).replace('.', ','),
+                weightKg: kg,
+                objective: nota(objective),
                 person: { connect: { id: req.user.id } },
                 images: { create: urls.map(url => ({ url })) },
             },
@@ -117,9 +131,6 @@ router.put("/updateGoal/:id", authMiddleware, cloud.subirImagenes('images'), asy
     const id = parseInt(req.params.id)
     const { weight, objective, imagesToDelete } = req.body
 
-    if (!weight || !objective) {
-        return res.status(400).json({ error: "All fields are required" });
-    }
 
     let idsABorrar = []
     try {
@@ -134,6 +145,12 @@ router.put("/updateGoal/:id", authMiddleware, cloud.subirImagenes('images'), asy
     const owned = await prisma.goal.findFirst({ where: { id, personId: req.user.id } })
     if (!owned) {
         return res.status(404).json({ error: "Goal not found" })
+    }
+    // Despues del control de propiedad: el registro de otro no existe, sea
+    // cual sea el peso que mandes.
+    const kg = pesoKg(weight)
+    if (kg === null) {
+        return res.status(400).json({ error: "weight must be a number between 20 and 400", code: "badWeight" })
     }
 
     let nuevas = []
@@ -152,7 +169,7 @@ router.put("/updateGoal/:id", authMiddleware, cloud.subirImagenes('images'), asy
             }
             const actualizado = await tx.goal.update({
                 where: { id },
-                data: { weight: String(weight).trim(), objective: String(objective).trim().slice(0, 300) },
+                data: { weight: String(kg).replace('.', ','), weightKg: kg, objective: nota(objective) },
                 include: { images: { orderBy: { id: 'asc' } } },
             })
             return { actualizado, borradas }
@@ -168,6 +185,38 @@ router.put("/updateGoal/:id", authMiddleware, cloud.subirImagenes('images'), asy
     }
 })
 
+
+/*
+  Peso objetivo: uno por persona. GET lo lee y PUT lo fija o lo borra
+  (targetWeight null). Con la meta aparte, cada registro es solo el peso del
+  dia y la app puede decir cuanto falta.
+*/
+router.get("/getTarget", authMiddleware, async (req, res) => {
+    try {
+        const p = await prisma.person.findUnique({ where: { id: req.user.id }, select: { targetWeight: true } })
+        res.json({ targetWeight: p?.targetWeight ?? null })
+    } catch (error) {
+        res.status(500).json({ error: "Error getting target", detail: error.message })
+    }
+})
+
+router.put("/setTarget", authMiddleware, async (req, res) => {
+    try {
+        const valor = req.body?.targetWeight
+        const kg = valor === null || valor === '' ? null : pesoKg(valor)
+        if (kg === null && !(valor === null || valor === '')) {
+            return res.status(400).json({ error: "targetWeight must be a number between 20 and 400" })
+        }
+        const p = await prisma.person.update({
+            where: { id: req.user.id },
+            data: { targetWeight: kg },
+            select: { targetWeight: true },
+        })
+        res.json(p)
+    } catch (error) {
+        res.status(500).json({ error: "Error setting target", detail: error.message })
+    }
+})
 
 //Delete by id
 router.delete("/deleteGoal/:id", authMiddleware, async (req, res) => {

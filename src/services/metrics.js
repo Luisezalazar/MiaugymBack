@@ -52,16 +52,22 @@ const repsNumericas = (repetitions) => {
  */
 const volumenDeRegistro = (log) => {
     const reps = repsNumericas(log.repetitions)
-    if (reps === null) return 0
 
     /*
       Con peso por serie se suma cada una: 60 + 60 + 62,5 no es lo mismo que
       62,5 x 3. Las series no medibles ("corporal") suman cero.
+      Cada serie usa sus repeticiones anotadas (60 x 10 + 60 x 8) y, si no se
+      anotaron, las planeadas.
     */
     if (Array.isArray(log.setWeights) && log.setWeights.length > 0) {
-        const total = log.setWeights.reduce((acc, w) => acc + (pesoEnKg(w, log.unit) ?? 0), 0)
-        return total * reps
+        const anotadas = Array.isArray(log.setReps) ? log.setReps : []
+        return log.setWeights.reduce((acc, w, i) => {
+            const r = repsNumericas(anotadas[i]) ?? reps
+            return acc + (r === null ? 0 : (pesoEnKg(w, log.unit) ?? 0) * r)
+        }, 0)
     }
+
+    if (reps === null) return 0
 
     const peso = pesoEnKg(log.weight, log.unit)
     if (peso === null) return 0

@@ -15,6 +15,12 @@ model Person {
   goals    Goal[]
   Routine  Routine[]
   sessions WorkoutSession[]
+
+  /*
+    Peso objetivo, en kg. Uno solo por persona: antes se escribia en cada
+    registro de peso, como texto, y no se podia decir "te faltan 3,5 kg".
+  */
+  targetWeight Float?
 }
 
 model RoutineExercise {
@@ -71,9 +77,17 @@ model Exercise {
 model Goal {
   id        Int         @id @default(autoincrement())
   weight    String
+  /*
+    El peso como numero, en kg, para graficar la curva. `weight` queda como
+    se escribio (los registros viejos son texto libre); este se calcula al
+    guardar. Null si el texto viejo no tenia un numero.
+  */
+  weightKg  Float?
   date      DateTime    @default(now())
   personId  Int
-  objective String
+  // Nota libre del registro ("arranco volumen"). La meta numerica esta en
+  // Person.targetWeight.
+  objective String      @default("")
   person    Person      @relation(fields: [personId], references: [id])
   images    GoalImage[]
 }
@@ -143,6 +157,12 @@ model ExerciseLog {
     completedSets. Cuando hay series, `weight` guarda la mas pesada.
   */
   setWeights    String[] @default([])
+  /*
+    Repeticiones de cada serie hecha, alineadas con setWeights: ["10", "9", "8"].
+    Texto por la misma razon ("al fallo"). Vacio en los registros anteriores
+    o si no se anotaron: ahi vale lo planeado (`repetitions`).
+  */
+  setReps       String[] @default([])
   // Unidad de todos los pesos del registro: "kg" o "lb". Volumen y records
   // se calculan siempre en kg (ver services/metrics.js).
   unit          String   @default("kg")

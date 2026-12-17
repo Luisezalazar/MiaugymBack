@@ -90,6 +90,40 @@ describe('Catalogo', () => {
         assert.equal(inexistente.status, 400)
     })
 
+    test('una rutina con series vacias responde 400 en vez de colgarse', async () => {
+        const { token } = await createUser('cat_series')
+        const sinSeries = await api('/Routine/createRoutine', {
+            method: 'POST', token,
+            body: { name: 'Jueves', routineExercise: [{ name: 'Sentadilla', weight: '', series: '', repetitions: '' }] },
+        })
+        assert.equal(sinSeries.status, 400)
+        const sinNombre = await api('/Routine/createRoutine', {
+            method: 'POST', token,
+            body: { name: 'Jueves', routineExercise: [{ name: '  ', series: 3 }] },
+        })
+        assert.equal(sinNombre.status, 400)
+    })
+
+    test('actualizar el peso planeado desde el entrenamiento', async () => {
+        const duenio = await createUser('cat_peso')
+        const intruso = await createUser('cat_peso_intruso')
+        const rutina = await api('/Routine/createRoutine', {
+            method: 'POST', token: duenio.token,
+            body: { name: 'Viernes', routineExercise: [{ name: 'Press', weight: '60', series: 4, repetitions: '8-10' }] },
+        })
+        const id = rutina.body.routineExercise[0].id
+
+        const ok = await api(`/routineExercise/updateWeight/${id}`, { method: 'PATCH', token: duenio.token, body: { weight: '62,5' } })
+        assert.equal(ok.status, 200)
+        assert.equal(ok.body.weight, '62,5')
+        assert.equal(ok.body.series, 4)
+
+        const mal = await api(`/routineExercise/updateWeight/${id}`, { method: 'PATCH', token: duenio.token, body: { weight: 'mucho' } })
+        assert.equal(mal.status, 400)
+        const ajeno = await api(`/routineExercise/updateWeight/${id}`, { method: 'PATCH', token: intruso.token, body: { weight: '100' } })
+        assert.equal(ajeno.status, 404)
+    })
+
     test('no se puede vincular el ejercicio de la rutina de otro', async () => {
         const duenio = await createUser('cat_duenio')
         const intruso = await createUser('cat_intruso')

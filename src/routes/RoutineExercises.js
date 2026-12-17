@@ -1,6 +1,7 @@
 const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
+const { unidad } = require('../services/metrics')
 
 //Call functions
 const { PrismaClient } = pkg
@@ -148,11 +149,40 @@ router.patch("/linkExercise/:id", authMiddleware, async (req, res) => {
         const actualizado = await prisma.routineExercise.update({
             where: { id },
             data: { exerciseId: catalogo ? catalogo.id : null },
-            include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
+            include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
         })
         res.json(actualizado)
     } catch (error) {
         res.status(500).json({ error: "Error linking exercise", detail: error.message })
+    }
+})
+
+/*
+  Cambia solo el peso planeado de un ejercicio de la rutina.
+
+  Es lo que usa "Subir a 62,5 kg" mientras entrenas: la vez pasada pudiste
+  mas, y aceptar la sugerencia actualiza el plan sin abrir el editor de la
+  rutina. No toca series, repeticiones ni el vinculo al catalogo.
+*/
+router.patch("/updateWeight/:id", authMiddleware, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id)
+        const owned = await findOwnedExercise(id, req.user.id)
+        if (!owned) { return res.status(404).json({ error: "There is no data" }) }
+
+        const weight = String(req.body?.weight ?? '').trim()
+        if (!/^\d+([.,]\d+)?$/.test(weight) || Number(weight.replace(',', '.')) <= 0) {
+            return res.status(400).json({ error: "weight must be a positive number" })
+        }
+
+        const actualizado = await prisma.routineExercise.update({
+            where: { id },
+            data: { weight, ...(req.body?.unit ? { unit: unidad(req.body.unit) } : {}) },
+            include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
+        })
+        res.json(actualizado)
+    } catch (error) {
+        res.status(500).json({ error: "Error updating weight", detail: error.message })
     }
 })
 

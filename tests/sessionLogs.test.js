@@ -19,6 +19,21 @@ describe('normalizarRegistro con peso por serie', () => {
         assert.deepEqual(r.setWeights, ['60', '62,5', '60'])
     })
 
+    test('guarda las reps de cada serie alineadas con los pesos', () => {
+        const r = normalizarRegistro({
+            name: 'Press', setWeights: ['60', '60', '62,5'], setReps: ['10', ' 9 ', '8', '99'], repetitions: '8-10',
+        }, 0)
+        assert.deepEqual(r.setReps, ['10', '9', '8'])
+
+        // De menos: las que faltan quedan vacias (= lo planeado).
+        const corto = normalizarRegistro({ name: 'Press', setWeights: ['60', '60'], setReps: ['10'] }, 0)
+        assert.deepEqual(corto.setReps, ['10', ''])
+
+        // Sin ninguna anotada se guarda vacio, como los registros viejos.
+        const nada = normalizarRegistro({ name: 'Press', setWeights: ['60'], setReps: [''] }, 0)
+        assert.deepEqual(nada.setReps, [])
+    })
+
     test('conserva el texto tal como lo escribio el usuario', () => {
         assert.equal(serieMasPesada(['7,5', '10', '9']), '10')
         assert.equal(serieMasPesada(['7,5', '7.5']), '7,5')

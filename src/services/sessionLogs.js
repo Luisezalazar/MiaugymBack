@@ -52,9 +52,18 @@ const normalizarRegistro = (l, index) => {
     }
 
     if (setWeights.length > 0) {
+        /*
+          Repeticiones de cada serie, alineadas con setWeights: si vienen de
+          menos se completan con '' (= lo planeado) y si vienen de mas se
+          cortan. Asi la serie 3 siempre tiene su peso y sus reps juntos.
+        */
+        const reps = Array.isArray(l.setReps) ? l.setReps : []
+        const setReps = setWeights.map((_, i) => String(reps[i] ?? '').trim().slice(0, 20))
         return {
             ...base,
             setWeights,
+            // Si no se anoto ninguna, se guarda vacio como los registros viejos.
+            setReps: setReps.some(Boolean) ? setReps : [],
             completedSets: setWeights.length,
             weight: serieMasPesada(setWeights),
         }
@@ -63,6 +72,7 @@ const normalizarRegistro = (l, index) => {
     return {
         ...base,
         setWeights: [],
+        setReps: [],
         completedSets: Math.max(0, parseInt(l.completedSets) || 0),
         weight: String(l.weight ?? ''),
     }

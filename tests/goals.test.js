@@ -133,7 +133,9 @@ describe('Registro de peso con fotos', () => {
             fotos: [foto('a.jpg'), foto('b.jpg')],
         })
         assert.equal(r.status, 201)
-        assert.equal(r.body.goal.weight, '79.5')
+        // Se guarda con coma, como se escribe aca, y como numero para el grafico.
+        assert.equal(r.body.goal.weight, '79,5')
+        assert.equal(r.body.goal.weightKg, 79.5)
         assert.equal(r.body.goal.images.length, 2)
         assert.ok(r.body.goal.images.every(i => i.id && i.url))
     })
@@ -206,6 +208,30 @@ describe('Registro de peso con fotos', () => {
         assert.equal(res.status, 200)
         assert.equal(await prisma.goalImage.count({ where: { id: { in: ids } } }), 0)
         assert.equal(nube.borradas.length, 2)
+    })
+
+    test('el peso tiene que ser un numero; la nota es opcional', async () => {
+        const { token } = await createUser('goal_numero')
+        const texto = await enviar('/goals/createGoal', { token, campos: { weight: 'mucho' } })
+        assert.equal(texto.status, 400)
+        const sinNota = await enviar('/goals/createGoal', { token, campos: { weight: '78,5 kg' } })
+        assert.equal(sinNota.status, 201)
+        assert.equal(sinNota.body.goal.weightKg, 78.5)
+        assert.equal(sinNota.body.goal.objective, '')
+    })
+
+    test('la meta es una sola por persona y se puede borrar', async () => {
+        const { token } = await createUser('goal_meta')
+        const pedir = (method, body) => fetch(baseUrl + `/goals/${method === 'GET' ? 'getTarget' : 'setTarget'}`, {
+            method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: body && JSON.stringify(body),
+        })
+        assert.deepEqual(await (await pedir('GET')).json(), { targetWeight: null })
+        assert.equal((await pedir('PUT', { targetWeight: '75,5' })).status, 200)
+        assert.deepEqual(await (await pedir('GET')).json(), { targetWeight: 75.5 })
+        assert.equal((await pedir('PUT', { targetWeight: 'abc' })).status, 400)
+        assert.equal((await pedir('PUT', { targetWeight: null })).status, 200)
+        assert.deepEqual(await (await pedir('GET')).json(), { targetWeight: null })
     })
 
     test('no se puede editar el registro de otro usuario', async () => {

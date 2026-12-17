@@ -59,6 +59,19 @@ describe('volumenDeRegistro', () => {
         assert.equal(volumenDeRegistro({ weight: '60', completedSets: 4, repetitions: '10' }), 2400)
     })
 
+    test('usa las reps anotadas de cada serie y, si falta alguna, las planeadas', () => {
+        // 60x10 + 60x8 + 62,5x(8, del plan "8-10") = 600 + 480 + 500
+        const v = volumenDeRegistro({
+            setWeights: ['60', '60', '62,5'], setReps: ['10', '8', ''], repetitions: '8-10', unit: 'kg',
+        })
+        assert.equal(v, 1580)
+    })
+
+    test('con reps anotadas suma aunque el plan diga "al fallo"', () => {
+        const v = volumenDeRegistro({ setWeights: ['20', '20'], setReps: ['12', '9'], repetitions: 'al fallo' })
+        assert.equal(v, 420)
+    })
+
     test('con rango usa el extremo bajo', () => {
         assert.equal(volumenDeRegistro({ weight: '60', completedSets: 4, repetitions: '8-10' }), 1920)
     })
