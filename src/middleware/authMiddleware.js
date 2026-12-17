@@ -10,7 +10,16 @@ const authMiddleware = (req, res, next) => {
 
     jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
         if (err) {
-            return res.status(403).json({ error: 'Invalid Token' });
+            /*
+              401 (no 403): el problema es la sesion, no un permiso. Con el
+              codigo la app sabe que tiene que pedir entrar de nuevo sin
+              perder lo que tenias anotado.
+            */
+            const vencido = err.name === 'TokenExpiredError'
+            return res.status(401).json({
+                error: vencido ? 'Session expired' : 'Invalid token',
+                code: vencido ? 'tokenExpired' : 'tokenInvalid',
+            });
         }
         req.user = user;
         next();

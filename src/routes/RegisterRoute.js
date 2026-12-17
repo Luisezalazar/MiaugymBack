@@ -1,5 +1,6 @@
 const bcrypt = require('bcrypt')
 const jwt = require('jsonwebtoken')
+const { firmarToken } = require('../services/token')
 
 const express = require('express')
 const pkg = require('@prisma/client')
@@ -7,8 +8,6 @@ const pkg = require('@prisma/client')
 const { PrismaClient } = pkg
 const router = express.Router()
 const prisma = new PrismaClient();
-
-const JWT_SECRET = process.env.JWT_SECRET
 
 //Register
 router.post("/createPerson", async (req, res) => {
@@ -20,11 +19,7 @@ router.post("/createPerson", async (req, res) => {
         });
 
         //Create JWT
-        const token = jwt.sign(
-            { id: person.id, user: person.user },
-            JWT_SECRET,
-            { expiresIn: "3h" }
-        );
+        const token = firmarToken(person)
 
         const { password: _, ...personWithoutPassword } = person
         res.status(201).json({
@@ -50,11 +45,7 @@ router.post("/login", async (req, res) => {
         if (!validPassword) return res.status(400).json({ error: "Invalid user or password" })
 
         //Create JWT
-        const token = jwt.sign(
-            { id: person.id, user: person.user },
-            JWT_SECRET,
-            { expiresIn: "1h" }
-        );
+        const token = firmarToken(person)
 
         const { password: _, ...personWithoutPassword } = person
         res.json({
@@ -78,9 +69,11 @@ router.get('/verify', (req, res) => {
 
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET)
-        res.json({ success: true, user: decoded })
+        // Renovacion: cada vez que la app abre recibe un token nuevo de 30
+        // dias, asi la sesion no se corta mientras la uses.
+        res.json({ success: true, user: decoded, token: firmarToken(decoded) })
     } catch (error) {
-        res.status(401).json({ message: 'Invalid token' })
+        res.status(401).json({ message: 'Invalid token', code: error.name === 'TokenExpiredError' ? 'tokenExpired' : 'tokenInvalid' })
     }
 })
 

@@ -102,3 +102,39 @@ describe('getPeople fue eliminado', () => {
         assert.equal(res.status, 404, 'el endpoint que listaba todos los usuarios sigue vivo')
     })
 })
+
+describe('Duracion y renovacion de la sesion', () => {
+    const jwt = require('jsonwebtoken')
+
+    test('el token del login dura dias, no 1 hora', async () => {
+        const u = await createUser('sesion_larga')
+        const { exp, iat } = jwt.decode(u.token)
+        assert.ok(exp - iat >= 7 * 24 * 3600, `el token dura ${(exp - iat) / 3600} h`)
+    })
+
+    test('verify devuelve un token nuevo para renovar la sesion', async () => {
+        const u = await createUser('sesion_renueva')
+        const res = await api('/register/verify', { token: u.token })
+        assert.equal(res.status, 200)
+        assert.ok(res.body.token, 'deberia devolver un token renovado')
+        assert.equal(jwt.decode(res.body.token).id, u.id)
+    })
+
+    test('un token vencido responde 401 con codigo tokenExpired', async () => {
+        const u = await createUser('sesion_vencida')
+        const vencido = jwt.sign({ id: u.id, user: u.user }, process.env.JWT_SECRET, { expiresIn: -10 })
+        const res = await api('/session/getSessions', { token: vencido })
+        assert.equal(res.status, 401)
+        assert.equal(res.body.code, 'tokenExpired')
+
+        const verify = await api('/register/verify', { token: vencido })
+        assert.equal(verify.status, 401)
+        assert.equal(verify.body.code, 'tokenExpired')
+    })
+
+    test('un token falso responde 401 con codigo tokenInvalid', async () => {
+        const res = await api('/session/getSessions', { token: 'no.es.un.token' })
+        assert.equal(res.status, 401)
+        assert.equal(res.body.code, 'tokenInvalid')
+    })
+})
