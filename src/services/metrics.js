@@ -126,6 +126,26 @@ const recordsPorEjercicio = (logs = []) => {
     return records
 }
 
+/**
+ * Lo que se muestra al terminar un entrenamiento: volumen y records batidos.
+ *
+ * `previos` son los registros de las sesiones anteriores. La primera vez que
+ * haces un ejercicio no cuenta como record: no habia nada que batir, y en el
+ * primer entrenamiento lo serian todos.
+ */
+const resumenDeSesion = (logs = [], previos = []) => {
+    const antes = recordsPorEjercicio(previos)
+    const records = Object.entries(recordsPorEjercicio(logs))
+        .filter(([name, r]) => antes[name] && r.weightKg > antes[name].weightKg)
+        .map(([name, r]) => ({
+            name,
+            weight: r.weight,
+            unit: r.unit,
+            previous: { weight: antes[name].weight, unit: antes[name].unit },
+        }))
+    return { volume: Math.round(volumenDeSesion(logs)), records }
+}
+
 module.exports = {
     LB_A_KG,
     unidad,
@@ -136,4 +156,5 @@ module.exports = {
     volumenDeSesion,
     volumenPorMusculo,
     recordsPorEjercicio,
+    resumenDeSesion,
 }

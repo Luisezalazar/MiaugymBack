@@ -14,6 +14,7 @@ const {
     volumenDeSesion,
     volumenPorMusculo,
     recordsPorEjercicio,
+    resumenDeSesion,
 } = require('../src/services/metrics')
 
 describe('pesoNumerico', () => {
@@ -215,5 +216,31 @@ describe('Unidades (kg / lb)', () => {
         assert.equal(r.Polea.weight, 150)
         assert.equal(r.Polea.unit, 'lb')
         assert.equal(r.Polea.weightKg, 68)
+    })
+})
+
+describe('resumenDeSesion', () => {
+    const log = (name, weight, extra = {}) => ({ name, weight, unit: 'kg', completedSets: 3, repetitions: '10', ...extra })
+
+    test('marca el record y dice cuanto era antes', () => {
+        const r = resumenDeSesion([log('Press', '62,5'), log('Remo', '50')], [log('Press', '60'), log('Press', '55'), log('Remo', '50')])
+        assert.deepEqual(r.records, [{ name: 'Press', weight: 62.5, unit: 'kg', previous: { weight: 60, unit: 'kg' } }])
+        assert.equal(r.volume, 62.5 * 30 + 50 * 30)
+    })
+
+    test('la primera vez de un ejercicio no es record', () => {
+        assert.deepEqual(resumenDeSesion([log('Press', '60')], []).records, [])
+        // Hecho antes sin peso medible: tampoco habia una marca que batir.
+        assert.deepEqual(resumenDeSesion([log('Fondos', '5')], [log('Fondos', 'corporal')]).records, [])
+    })
+
+    test('compara en kg aunque cambie la unidad', () => {
+        // 135 lb son 61,2 kg: bate 60 kg. 130 lb son 59 kg: no.
+        assert.equal(resumenDeSesion([log('Press', '135', { unit: 'lb' })], [log('Press', '60')]).records.length, 1)
+        assert.equal(resumenDeSesion([log('Press', '130', { unit: 'lb' })], [log('Press', '60')]).records.length, 0)
+    })
+
+    test('sin series hechas no hay record', () => {
+        assert.deepEqual(resumenDeSesion([log('Press', '90', { completedSets: 0 })], [log('Press', '60')]).records, [])
     })
 })

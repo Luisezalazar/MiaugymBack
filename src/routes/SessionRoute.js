@@ -2,7 +2,7 @@ const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
 const { calcularRachas, calcularPuntos, esDiaDeDescanso } = require('../services/streak')
-const { volumenDeSesion, volumenPorMusculo, recordsPorEjercicio } = require('../services/metrics')
+const { volumenDeSesion, volumenPorMusculo, recordsPorEjercicio, resumenDeSesion } = require('../services/metrics')
 const { terms } = require('../services/search')
 const { normalizarRegistro } = require('../services/sessionLogs')
 
@@ -20,6 +20,26 @@ const prisma = new PrismaClient();
 
 // "YYYY-MM-DD" valido. El cliente manda SU fecha local, no la del servidor.
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
+
+/*
+  Resumen para la pantalla de cierre. Nunca lanza: a esta altura la sesion ya
+  se guardo, y responder con error haria que la persona la guarde dos veces.
+*/
+const resumenSeguro = async (session) => {
+    try {
+        const previos = await prisma.exerciseLog.findMany({
+            where: {
+                name: { in: session.logs.map(l => l.name) },
+                session: { personId: session.personId, id: { not: session.id } },
+            },
+            select: { name: true, weight: true, unit: true, completedSets: true, repetitions: true },
+        })
+        return resumenDeSesion(session.logs, previos)
+    } catch (error) {
+        console.error("Error building session summary: ", error)
+        return null
+    }
+}
 
 //Registrar un entrenamiento terminado
 router.post("/finishSession", authMiddleware, async (req, res) => {
@@ -61,7 +81,7 @@ router.post("/finishSession", authMiddleware, async (req, res) => {
             include: { logs: { orderBy: { order: 'asc' } } },
         })
 
-        res.status(201).json(session)
+        res.status(201).json({ ...session, summary: await resumenSeguro(session) })
     } catch (error) {
         console.error("Error finishing session: ", error)
         res.status(500).json({ error: "Error finishing session", detail: error.message })

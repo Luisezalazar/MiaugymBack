@@ -61,6 +61,28 @@ describe('Entrenamientos', () => {
         assert.equal(r.body.totalVolume, (100 + 110 + 120) * 5)
     })
 
+    test('al guardar devuelve el volumen y los records batidos, solo contra lo propio', async () => {
+        const yo = await createUser('ses_resumen')
+        const otra = await createUser('ses_resumen_otra')
+        const guardar = (token, localDate, peso) => api('/session/finishSession', {
+            method: 'POST', token,
+            body: { localDate, logs: [{ name: 'Press militar', setWeights: [peso, peso], repetitions: '10' }] },
+        })
+        await guardar(otra.token, '2026-12-01', '100')
+
+        const primera = await guardar(yo.token, '2026-12-10', '40')
+        assert.deepEqual(primera.body.summary, { volume: 800, records: [] })
+
+        const igual = await guardar(yo.token, '2026-12-11', '40')
+        assert.deepEqual(igual.body.summary.records, [])
+
+        const mejor = await guardar(yo.token, '2026-12-12', '42,5')
+        assert.deepEqual(mejor.body.summary, {
+            volume: 850,
+            records: [{ name: 'Press militar', weight: 42.5, unit: 'kg', previous: { weight: 40, unit: 'kg' } }],
+        })
+    })
+
     test('sigue aceptando el formato anterior sin series', async () => {
         const { token } = await createUser('ses_viejo')
         const r = await api('/session/finishSession', {
