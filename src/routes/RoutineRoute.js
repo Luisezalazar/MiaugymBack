@@ -34,6 +34,18 @@ router.post("/createRoutine", authMiddleware, async (req, res) => {
 
         const personId = req.user.id
 
+        /*
+          Las plantillas de la guia mandan el slug del catalogo en vez del id
+          (los ids cambian entre bases; el slug no). Se traduce aca.
+        */
+        const slugs = [...new Set(routineExercise.filter(e => !e.exerciseId && e.slug).map(e => String(e.slug)))]
+        const idPorSlug = new Map()
+        if (slugs.length > 0) {
+            const encontrados = await prisma.exercise.findMany({ where: { slug: { in: slugs } }, select: { id: true, slug: true } })
+            encontrados.forEach(x => idPorSlug.set(x.slug, x.id))
+        }
+        const idDe = (e) => e.exerciseId ? parseInt(e.exerciseId) : (idPorSlug.get(String(e.slug)) ?? null)
+
         //Create routine
         const routine = await prisma.routine.create({
             data: {
@@ -50,7 +62,7 @@ router.post("/createRoutine", authMiddleware, async (req, res) => {
                         order: index,
                         // Vinculo opcional al catalogo: null si el nombre se
                         // escribio a mano en vez de elegirse de la lista.
-                        exerciseId: e.exerciseId ? parseInt(e.exerciseId) : null
+                        exerciseId: idDe(e)
                     })),
                 },
             },

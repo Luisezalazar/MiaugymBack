@@ -21,6 +21,24 @@ model Person {
     registro de peso, como texto, y no se podia decir "te faltan 3,5 kg".
   */
   targetWeight Float?
+
+  /*
+    Respuestas del cuestionario inicial. onboardedAt null = todavia no lo
+    respondio (o lo salteo sin guardar): la app se lo muestra al entrar.
+  */
+  // Cuantos dias por semana entrena (1-7).
+  trainingDays     Int?
+  /*
+    Que dias de la semana entrena: 0 = domingo ... 6 = sabado. Vacio = sin
+    dias fijos ("voy variando"). Con esto los dias de descanso no cortan la
+    racha (ver services/streak.js).
+  */
+  trainingWeekdays Int[]     @default([])
+  // "lose" | "muscle" | "strength" | "health"
+  fitnessGoal      String?
+  // "beginner" | "intermediate" | "advanced"
+  experience       String?
+  onboardedAt      DateTime?
 }
 
 model RoutineExercise {

@@ -1,7 +1,7 @@
 const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
-const { calcularRachas, calcularPuntos } = require('../services/streak')
+const { calcularRachas, calcularPuntos, esDiaDeDescanso } = require('../services/streak')
 const { volumenDeSesion, volumenPorMusculo, recordsPorEjercicio } = require('../services/metrics')
 const { terms } = require('../services/search')
 const { normalizarRegistro } = require('../services/sessionLogs')
@@ -115,15 +115,22 @@ router.get("/getStats", authMiddleware, async (req, res) => {
             return res.status(400).json({ error: "today must be a YYYY-MM-DD string" })
         }
 
-        const sessions = await prisma.workoutSession.findMany({
-            where: { personId },
-            select: { localDate: true, logs: { select: { completedSets: true } } },
-            orderBy: { localDate: 'desc' },
-        })
+        const [sessions, plan] = await Promise.all([
+            prisma.workoutSession.findMany({
+                where: { personId },
+                select: { localDate: true, logs: { select: { completedSets: true } } },
+                orderBy: { localDate: 'desc' },
+            }),
+            // Los dias de descanso que eligio no cortan la racha.
+            prisma.person.findUnique({
+                where: { id: personId },
+                select: { trainingDays: true, trainingWeekdays: true },
+            }),
+        ])
 
         // Varias sesiones en un mismo dia cuentan como un solo dia de racha.
         const dias = [...new Set(sessions.map(s => s.localDate))]
-        const { actual, maxima } = calcularRachas(dias, hoy)
+        const { actual, maxima } = calcularRachas(dias, hoy, plan)
 
         const series = sessions.reduce(
             (total, s) => total + s.logs.reduce((n, l) => n + l.completedSets, 0), 0)
@@ -136,6 +143,7 @@ router.get("/getStats", authMiddleware, async (req, res) => {
             rachaMaxima: maxima,
             puntos: calcularPuntos({ sesiones: sessions.length, series, rachaMaxima: maxima }),
             entrenoHoy: dias[0] === hoy,
+            hoyDescanso: esDiaDeDescanso(hoy, plan),
         })
     } catch (error) {
         res.status(500).json({ error: "Error getting stats", detail: error.message })

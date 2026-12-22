@@ -2,6 +2,8 @@ const express = require('express')
 const bcrypt = require('bcrypt')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
+// Como objeto del modulo: los tests reemplazan el borrado de fotos.
+const cloud = require('../middleware/cloudinaryUploader')
 //Call functions
 const { PrismaClient } = pkg
 const router = express.Router();
@@ -42,6 +44,135 @@ router.get("/getPerson/:id", authMiddleware, async (req, res) => {
         res.json(getPersonById)
     } catch (error) {
         res.status(500).json({ error: "Error getting data", detail: error.message })
+    }
+})
+
+/*
+  Perfil de entrenamiento: lo que se pregunta al entrar por primera vez.
+  onboardedAt null = la app tiene que mostrar el cuestionario.
+*/
+const PERFIL = {
+    trainingDays: true,
+    trainingWeekdays: true,
+    fitnessGoal: true,
+    experience: true,
+    targetWeight: true,
+    onboardedAt: true,
+}
+const OBJETIVOS = ['lose', 'muscle', 'strength', 'health']
+const NIVELES = ['beginner', 'intermediate', 'advanced']
+
+// "78,5" -> 78.5; fuera de 20-400 o no numerico -> null.
+const kgValido = (valor) => {
+    const n = Number(String(valor ?? '').trim().replace(',', '.'))
+    return Number.isFinite(n) && n >= 20 && n <= 400 ? Math.round(n * 10) / 10 : null
+}
+
+const conPesoActual = async (personId, perfil) => {
+    const ultimo = await prisma.goal.findFirst({
+        where: { personId, weightKg: { not: null } },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        select: { weightKg: true },
+    })
+    return { ...perfil, currentWeight: ultimo?.weightKg ?? null }
+}
+
+router.get("/profile", authMiddleware, async (req, res) => {
+    try {
+        const perfil = await prisma.person.findUnique({ where: { id: req.user.id }, select: PERFIL })
+        if (!perfil) return res.status(404).json({ error: "User not found" })
+        res.json(await conPesoActual(req.user.id, perfil))
+    } catch (error) {
+        res.status(500).json({ error: "Error getting profile", detail: error.message })
+    }
+})
+
+/*
+  Guarda las respuestas. Todo es opcional: el que saltea el cuestionario
+  manda { skip: true } y solo se marca como respondido.
+
+  currentWeight crea un registro de peso (el mismo de la pantalla Peso) si es
+  distinto del ultimo, asi el grafico arranca desde el primer dia.
+*/
+router.put("/profile", authMiddleware, async (req, res) => {
+    try {
+        const personId = req.user.id
+        const b = req.body || {}
+        const data = { onboardedAt: new Date() }
+
+        if (!b.skip) {
+            if (b.trainingDays !== undefined && b.trainingDays !== null) {
+                const n = parseInt(b.trainingDays)
+                if (!Number.isInteger(n) || n < 1 || n > 7) {
+                    return res.status(400).json({ error: "trainingDays must be between 1 and 7" })
+                }
+                data.trainingDays = n
+            }
+            if (b.trainingWeekdays !== undefined) {
+                if (!Array.isArray(b.trainingWeekdays)) {
+                    return res.status(400).json({ error: "trainingWeekdays must be a list" })
+                }
+                const dias = [...new Set(b.trainingWeekdays.map(Number))]
+                if (dias.some(d => !Number.isInteger(d) || d < 0 || d > 6)) {
+                    return res.status(400).json({ error: "trainingWeekdays must be numbers from 0 to 6" })
+                }
+                data.trainingWeekdays = dias.sort((x, y) => x - y)
+                // Si eligio dias fijos, la cantidad son esos dias.
+                if (dias.length > 0) data.trainingDays = dias.length
+            }
+            if (b.fitnessGoal !== undefined) {
+                if (b.fitnessGoal !== null && !OBJETIVOS.includes(b.fitnessGoal)) {
+                    return res.status(400).json({ error: "Invalid fitnessGoal" })
+                }
+                data.fitnessGoal = b.fitnessGoal
+            }
+            if (b.experience !== undefined) {
+                if (b.experience !== null && !NIVELES.includes(b.experience)) {
+                    return res.status(400).json({ error: "Invalid experience" })
+                }
+                data.experience = b.experience
+            }
+            if (b.targetWeight !== undefined && b.targetWeight !== '') {
+                const kg = b.targetWeight === null ? null : kgValido(b.targetWeight)
+                if (kg === null && b.targetWeight !== null) {
+                    return res.status(400).json({ error: "targetWeight must be a number between 20 and 400" })
+                }
+                data.targetWeight = kg
+            }
+        }
+
+        let pesoActual = null
+        if (!b.skip && b.currentWeight !== undefined && b.currentWeight !== null && b.currentWeight !== '') {
+            pesoActual = kgValido(b.currentWeight)
+            if (pesoActual === null) {
+                return res.status(400).json({ error: "currentWeight must be a number between 20 and 400" })
+            }
+        }
+
+        const perfil = await prisma.$transaction(async (tx) => {
+            if (pesoActual !== null) {
+                const ultimo = await tx.goal.findFirst({
+                    where: { personId, weightKg: { not: null } },
+                    orderBy: [{ date: 'desc' }, { id: 'desc' }],
+                    select: { weightKg: true },
+                })
+                if (ultimo?.weightKg !== pesoActual) {
+                    await tx.goal.create({
+                        data: {
+                            weight: String(pesoActual).replace('.', ','),
+                            weightKg: pesoActual,
+                            objective: '',
+                            personId,
+                        },
+                    })
+                }
+            }
+            return tx.person.update({ where: { id: personId }, data, select: PERFIL })
+        })
+
+        res.json(await conPesoActual(personId, perfil))
+    } catch (error) {
+        res.status(500).json({ error: "Error saving profile", detail: error.message })
     }
 })
 
@@ -92,23 +223,48 @@ router.put("/updatePerson/:id", authMiddleware, async (req, res) => {
     }
 })
 
-//Delete by id
+/*
+  Borrar la cuenta y TODOS sus datos.
+
+  Pide la contraseña: con solo el token (un celular prestado y desbloqueado)
+  no se puede borrar una cuenta.
+
+  Antes fallaba con 409 apenas la persona tenia rutinas o registros de peso,
+  porque esas relaciones no borran en cascada. Ahora se borra todo en una
+  transaccion, y las fotos de Cloudinary al final.
+*/
 router.delete("/deletePerson/:id", authMiddleware, async (req, res) => {
     try {
         const id = ensureSelf(req, res)
         if (id === null) return
 
-        const deletePerson = await prisma.person.delete({
-            where: { id },
-            select: PUBLIC_PERSON
-        })
-        res.json(deletePerson)
-    } catch (error) {
-        // Faltaba el return: se enviaba esta respuesta y despues la de abajo,
-        // lo que rompia con ERR_HTTP_HEADERS_SENT.
-        if (error.code === "P2003") {
-            return res.status(409).json({ error: "The person is linked to one or more objects" })
+        const password = String(req.body?.password ?? '')
+        if (!password) {
+            return res.status(400).json({ error: "Password required", code: "passwordRequired" })
         }
+
+        const person = await prisma.person.findUnique({ where: { id }, select: { password: true } })
+        if (!person) return res.status(404).json({ error: "User not found" })
+        if (!(await bcrypt.compare(password, person.password))) {
+            return res.status(400).json({ error: "Wrong password", code: "wrongPassword" })
+        }
+
+        const fotos = await prisma.goalImage.findMany({
+            where: { goal: { personId: id } },
+            select: { url: true },
+        })
+
+        const borrada = await prisma.$transaction(async (tx) => {
+            // Las fotos caen con el registro; los ejercicios, con la rutina;
+            // los entrenamientos, con la persona.
+            await tx.goal.deleteMany({ where: { personId: id } })
+            await tx.routine.deleteMany({ where: { personId: id } })
+            return tx.person.delete({ where: { id }, select: PUBLIC_PERSON })
+        })
+
+        await cloud.borrarDeCloudinary(fotos.map(f => f.url))
+        res.json(borrada)
+    } catch (error) {
         res.status(500).json({ error: "Error delete person", detail: error.message })
     }
 })

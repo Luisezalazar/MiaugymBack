@@ -8,7 +8,7 @@
 const { test, describe } = require('node:test')
 const assert = require('node:assert/strict')
 
-const { diasEntre, calcularRachas, calcularPuntos } = require('../src/services/streak')
+const { diasEntre, calcularRachas, calcularPuntos, diaSemana, esDiaDeDescanso, descansoMaximo } = require('../src/services/streak')
 
 describe('diasEntre', () => {
 
@@ -88,6 +88,56 @@ describe('calcularRachas', () => {
         const r = calcularRachas(dias, '2026-12-09')
         assert.equal(r.actual, 4)
         assert.equal(r.maxima, 4)
+    })
+})
+
+describe('racha con dias de descanso', () => {
+    // Lunes a viernes. 2026-12-14 es lunes y 2026-12-21 el lunes siguiente.
+    const LUN_A_VIE = { trainingDays: 5, trainingWeekdays: [1, 2, 3, 4, 5] }
+
+    test('diaSemana: 0 es domingo', () => {
+        assert.equal(diaSemana('2026-12-20'), 0)
+        assert.equal(diaSemana('2026-12-14'), 1)
+    })
+
+    test('el fin de semana de descanso no corta la racha', () => {
+        const dias = ['2026-12-21', '2026-12-18', '2026-12-17', '2026-12-16', '2026-12-15', '2026-12-14']
+        assert.equal(calcularRachas(dias, '2026-12-21', LUN_A_VIE).actual, 6)
+        // Sin plan, como antes: el finde la corta.
+        assert.equal(calcularRachas(dias, '2026-12-21').actual, 1)
+    })
+
+    test('el domingo, con el ultimo entreno el viernes, la racha sigue viva', () => {
+        const dias = ['2026-12-18', '2026-12-17']
+        assert.equal(calcularRachas(dias, '2026-12-20', LUN_A_VIE).actual, 2)
+        assert.equal(esDiaDeDescanso('2026-12-20', LUN_A_VIE), true)
+        assert.equal(esDiaDeDescanso('2026-12-18', LUN_A_VIE), false)
+    })
+
+    test('faltar un dia de entreno corta la racha', () => {
+        // Falto el miercoles 16.
+        const dias = ['2026-12-17', '2026-12-15', '2026-12-14']
+        assert.equal(calcularRachas(dias, '2026-12-17', LUN_A_VIE).actual, 1)
+    })
+
+    test('entrenar un dia de descanso suma igual', () => {
+        const dias = ['2026-12-19', '2026-12-18']
+        assert.equal(calcularRachas(dias, '2026-12-19', LUN_A_VIE).actual, 2)
+    })
+
+    test('sin dias fijos se toleran los descansos que da la semana', () => {
+        assert.equal(descansoMaximo(5), 2)
+        assert.equal(descansoMaximo(3), 2)
+        assert.equal(descansoMaximo(2), 3)
+        assert.equal(descansoMaximo(6), 1)
+        assert.equal(descansoMaximo(7), 0)
+        const plan = { trainingDays: 3, trainingWeekdays: [] }
+        // Lunes, miercoles, viernes, lunes: huecos de 1, 1 y 2 dias.
+        const dias = ['2026-12-21', '2026-12-18', '2026-12-16', '2026-12-14']
+        assert.equal(calcularRachas(dias, '2026-12-21', plan).actual, 4)
+        // Tres dias sin ir ya es demasiado para 3 por semana.
+        assert.equal(calcularRachas(['2026-12-14'], '2026-12-18', plan).actual, 0)
+        assert.equal(esDiaDeDescanso('2026-12-20', plan), false)
     })
 })
 
