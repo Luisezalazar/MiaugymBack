@@ -6,7 +6,7 @@
 */
 const { test, describe, before, after } = require('node:test')
 const assert = require('node:assert/strict')
-const { api, startServer, stopServer, createUser, resetDatabase } = require('./helpers')
+const { api, startServer, stopServer, createUser, resetDatabase, prisma } = require('./helpers')
 
 describe('Entrenamientos', () => {
 
@@ -202,5 +202,89 @@ describe('Entrenamientos en libras', () => {
         const polea = rec.body.records.find(r => r.name === 'Polea')
         assert.equal(polea.weight, 100)
         assert.equal(polea.unit, 'kg')
+    })
+})
+
+describe('Cambiar un dia de entreno por otro', () => {
+    before(async () => { await startServer() })
+    after(stopServer)
+
+    // Lunes a viernes; entreno lun 14, mar 15, jue 17 y vie 18: falto el mie 16.
+    const conSemana = async (label) => {
+        const { token, id } = await createUser(label)
+        await api('/person/profile', { method: 'PUT', token, body: { trainingWeekdays: [1, 2, 3, 4, 5] } })
+        for (const localDate of ['2026-12-14', '2026-12-15', '2026-12-17', '2026-12-18']) {
+            await entrenar(token, localDate)
+        }
+        return { token, id }
+    }
+    const entrenar = (token, localDate) => api('/session/finishSession', {
+        method: 'POST', token,
+        body: { localDate, logs: [{ name: 'Curl', setWeights: ['12'], repetitions: '10' }] },
+    })
+    const cambiar = (token, date, movedTo) => api('/session/dayChange', { method: 'PUT', token, body: { date, movedTo } })
+    const stats = async (token, hoy) => (await api(`/session/getStats?today=${hoy}`, { token })).body
+
+    test('pasar el miercoles al sabado recupera la racha y se puede deshacer', async () => {
+        const { token } = await conSemana('dia_pasar')
+        assert.equal((await stats(token, '2026-12-19')).rachaActual, 2)
+
+        const r = await cambiar(token, '2026-12-16', '2026-12-19')
+        assert.equal(r.status, 200)
+        assert.deepEqual(r.body, { date: '2026-12-16', movedTo: '2026-12-19' })
+
+        const sabado = await stats(token, '2026-12-19')
+        assert.equal(sabado.rachaActual, 4)
+        assert.equal(sabado.hoyDescanso, false)
+        assert.deepEqual(sabado.cambios, [{ date: '2026-12-16', movedTo: '2026-12-19' }])
+
+        await entrenar(token, '2026-12-19')
+        assert.equal((await stats(token, '2026-12-20')).rachaActual, 5)
+
+        assert.equal((await api('/session/dayChange/2026-12-16', { method: 'DELETE', token })).status, 200)
+        assert.equal((await stats(token, '2026-12-20')).rachaActual, 3)
+        assert.equal((await api('/session/dayChange/2026-12-16', { method: 'DELETE', token })).status, 404)
+    })
+
+    test('repetirlo lo reemplaza, y puede quedar libre', async () => {
+        const { token } = await conSemana('dia_libre')
+        await cambiar(token, '2026-12-16', '2026-12-19')
+        assert.equal((await cambiar(token, '2026-12-16', null)).status, 200)
+        const s = await stats(token, '2026-12-20')
+        assert.equal(s.rachaActual, 4)
+        assert.deepEqual(s.cambios, [{ date: '2026-12-16', movedTo: null }])
+    })
+
+    test('rechaza lo que no es un cambio posible', async () => {
+        const { token } = await conSemana('dia_invalido')
+        const codigo = async (date, movedTo) => {
+            const r = await cambiar(token, date, movedTo)
+            assert.equal(r.status, 400)
+            return r.body.code
+        }
+        assert.equal(await codigo('16/12/2026', null), undefined)
+        assert.equal(await codigo('2026-02-31', null), undefined)
+        assert.equal(await codigo('2026-12-16', 'sabado'), undefined)
+        assert.equal(await codigo('2026-12-15', null), 'alreadyTrained')
+        assert.equal(await codigo('2026-12-19', null), 'notTrainingDay')
+        assert.equal(await codigo('2026-12-16', '2026-12-16'), 'badTarget')
+        assert.equal(await codigo('2026-12-16', '2026-12-21'), 'badTarget', 'el lunes ya es de entreno')
+        assert.equal(await codigo('2026-12-16', '2027-01-16'), 'badTarget')
+
+        await cambiar(token, '2026-12-16', '2026-12-19')
+        assert.equal(await codigo('2026-12-21', '2026-12-19'), 'badTarget', 'el sabado ya recibio otro dia')
+    })
+
+    test('cada uno ve y borra solo lo suyo, y se va con la cuenta', async () => {
+        const ana = await conSemana('dia_ana')
+        const beto = await conSemana('dia_beto')
+        await cambiar(ana.token, '2026-12-16', null)
+        assert.deepEqual((await stats(beto.token, '2026-12-19')).cambios, [])
+        assert.equal((await api('/session/dayChange/2026-12-16', { method: 'DELETE', token: beto.token })).status, 404)
+        assert.equal((await api('/session/dayChange', { method: 'PUT', body: { date: '2026-12-16' } })).status, 401)
+
+        const baja = await api(`/person/deletePerson/${ana.id}`, { method: 'DELETE', token: ana.token, body: { password: 'testpass123' } })
+        assert.equal(baja.status, 200)
+        assert.equal(await prisma.dayChange.count({ where: { personId: ana.id } }), 0)
     })
 })

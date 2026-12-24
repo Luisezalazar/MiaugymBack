@@ -15,6 +15,7 @@ model Person {
   goals    Goal[]
   Routine  Routine[]
   sessions WorkoutSession[]
+  dayChanges DayChange[]
 
   /*
     Peso objetivo, en kg. Uno solo por persona: antes se escribia en cada
@@ -39,6 +40,22 @@ model Person {
   // "beginner" | "intermediate" | "advanced"
   experience       String?
   onboardedAt      DateTime?
+}
+
+/*
+  Un dia de entreno que no se hizo: se paso a otro (movedTo) o quedo libre
+  (movedTo null). No toca las rutinas ni los dias fijos de la persona: vale
+  solo para esa fecha y sirve para que la racha no se corte (ver
+  services/streak.js). Fechas locales "YYYY-MM-DD", como WorkoutSession.
+*/
+model DayChange {
+  id       Int     @id @default(autoincrement())
+  personId Int
+  date     String
+  movedTo  String?
+  person   Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([personId, date])
 }
 
 model RoutineExercise {

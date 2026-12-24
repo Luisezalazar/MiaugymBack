@@ -1,7 +1,7 @@
 const express = require('express')
 const pkg = require('@prisma/client')
 const authMiddleware = require('../middleware/authMiddleware')
-const { calcularRachas, calcularPuntos, esDiaDeDescanso } = require('../services/streak')
+const { calcularRachas, calcularPuntos, esDiaDeDescanso, cambiosActivos, diaSemana, diasEntre } = require('../services/streak')
 const { volumenDeSesion, volumenPorMusculo, recordsPorEjercicio, resumenDeSesion } = require('../services/metrics')
 const { terms } = require('../services/search')
 const { normalizarRegistro } = require('../services/sessionLogs')
@@ -135,7 +135,7 @@ router.get("/getStats", authMiddleware, async (req, res) => {
             return res.status(400).json({ error: "today must be a YYYY-MM-DD string" })
         }
 
-        const [sessions, plan] = await Promise.all([
+        const [sessions, plan, cambios] = await Promise.all([
             prisma.workoutSession.findMany({
                 where: { personId },
                 select: { localDate: true, logs: { select: { completedSets: true } } },
@@ -146,11 +146,17 @@ router.get("/getStats", authMiddleware, async (req, res) => {
                 where: { id: personId },
                 select: { trainingDays: true, trainingWeekdays: true },
             }),
+            prisma.dayChange.findMany({
+                where: { personId },
+                select: { date: true, movedTo: true },
+                orderBy: { date: 'asc' },
+            }),
         ])
 
         // Varias sesiones en un mismo dia cuentan como un solo dia de racha.
         const dias = [...new Set(sessions.map(s => s.localDate))]
-        const { actual, maxima } = calcularRachas(dias, hoy, plan)
+        const activos = cambiosActivos(cambios, plan, dias)
+        const { actual, maxima } = calcularRachas(dias, hoy, plan, activos)
 
         const series = sessions.reduce(
             (total, s) => total + s.logs.reduce((n, l) => n + l.completedSets, 0), 0)
@@ -163,10 +169,86 @@ router.get("/getStats", authMiddleware, async (req, res) => {
             rachaMaxima: maxima,
             puntos: calcularPuntos({ sesiones: sessions.length, series, rachaMaxima: maxima }),
             entrenoHoy: dias[0] === hoy,
-            hoyDescanso: esDiaDeDescanso(hoy, plan),
+            hoyDescanso: esDiaDeDescanso(hoy, plan, activos),
+            cambios: activos,
         })
     } catch (error) {
         res.status(500).json({ error: "Error getting stats", detail: error.message })
+    }
+})
+
+// Fecha real: el formato solo deja pasar "2026-02-31".
+const fechaValida = (v) => typeof v === 'string' && FECHA.test(v)
+    && new Date(`${v}T00:00:00Z`).toJSON()?.slice(0, 10) === v
+
+const MAX_DIAS_ENTRE = 14
+
+/*
+  Pasar un dia de entreno a otro, o dejarlo libre (movedTo null). Un cambio
+  por dia: repetirlo lo reemplaza. No toca rutinas ni entrenamientos.
+*/
+router.put("/dayChange", authMiddleware, async (req, res) => {
+    try {
+        const personId = req.user.id
+        const { date } = req.body || {}
+        const movedTo = req.body?.movedTo ?? null
+
+        if (!fechaValida(date) || (movedTo !== null && !fechaValida(movedTo))) {
+            return res.status(400).json({ error: "date and movedTo must be YYYY-MM-DD strings" })
+        }
+
+        const [persona, cambios, entrenos] = await Promise.all([
+            prisma.person.findUnique({
+                where: { id: personId },
+                select: { trainingDays: true, trainingWeekdays: true },
+            }),
+            prisma.dayChange.findMany({ where: { personId, date: { not: date } } }),
+            prisma.workoutSession.findMany({ where: { personId }, select: { localDate: true } }),
+        ])
+        if (!persona) return res.status(404).json({ error: "User not found" })
+
+        const dias = entrenos.map(s => s.localDate)
+        if (dias.includes(date)) {
+            return res.status(400).json({ error: "You already trained that day", code: "alreadyTrained" })
+        }
+        const activos = cambiosActivos(cambios, persona, dias)
+        if (persona.trainingWeekdays.length > 0 && esDiaDeDescanso(date, persona, activos)) {
+            return res.status(400).json({ error: "That is not a training day", code: "notTrainingDay" })
+        }
+        if (movedTo !== null) {
+            if (movedTo === date || Math.abs(diasEntre(date, movedTo)) > MAX_DIAS_ENTRE) {
+                return res.status(400).json({ error: "movedTo must be another day within two weeks", code: "badTarget" })
+            }
+            // Si ese dia ya habia que entrenar, no reemplaza a ninguno.
+            const ocupado = persona.trainingWeekdays.includes(diaSemana(movedTo))
+                || activos.some(c => c.date === movedTo || c.movedTo === movedTo)
+            if (ocupado) {
+                return res.status(400).json({ error: "That day is already taken", code: "badTarget" })
+            }
+        }
+
+        const cambio = await prisma.dayChange.upsert({
+            where: { personId_date: { personId, date } },
+            create: { personId, date, movedTo },
+            update: { movedTo },
+            select: { date: true, movedTo: true },
+        })
+        res.json(cambio)
+    } catch (error) {
+        res.status(500).json({ error: "Error saving day change", detail: error.message })
+    }
+})
+
+//Volver atras: el dia queda como estaba en el plan
+router.delete("/dayChange/:date", authMiddleware, async (req, res) => {
+    try {
+        const { count } = await prisma.dayChange.deleteMany({
+            where: { personId: req.user.id, date: String(req.params.date) },
+        })
+        if (count === 0) return res.status(404).json({ error: "There is no change for that day" })
+        res.json({ deleted: true })
+    } catch (error) {
+        res.status(500).json({ error: "Error deleting day change", detail: error.message })
     }
 })
 

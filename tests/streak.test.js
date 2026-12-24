@@ -8,7 +8,7 @@
 const { test, describe } = require('node:test')
 const assert = require('node:assert/strict')
 
-const { diasEntre, calcularRachas, calcularPuntos, diaSemana, esDiaDeDescanso, descansoMaximo } = require('../src/services/streak')
+const { diasEntre, calcularRachas, calcularPuntos, diaSemana, esDiaDeDescanso, descansoMaximo, cambiosActivos } = require('../src/services/streak')
 
 describe('diasEntre', () => {
 
@@ -138,6 +138,77 @@ describe('racha con dias de descanso', () => {
         // Tres dias sin ir ya es demasiado para 3 por semana.
         assert.equal(calcularRachas(['2026-12-14'], '2026-12-18', plan).actual, 0)
         assert.equal(esDiaDeDescanso('2026-12-20', plan), false)
+    })
+})
+
+describe('racha con dias cambiados', () => {
+    // Semana del lunes 2026-12-14; miercoles 16, sabado 19, domingo 20.
+    const LUN_A_VIE = { trainingDays: 5, trainingWeekdays: [1, 2, 3, 4, 5] }
+    const racha = (dias, hoy, cambios, plan = LUN_A_VIE) =>
+        calcularRachas(dias, hoy, plan, cambiosActivos(cambios, plan, dias)).actual
+    const descansa = (fecha, cambios, dias = [], plan = LUN_A_VIE) =>
+        esDiaDeDescanso(fecha, plan, cambiosActivos(cambios, plan, dias))
+    const MIE_A_SAB = [{ date: '2026-12-16', movedTo: '2026-12-19' }]
+
+    test('pasar el miercoles al sabado no corta la racha', () => {
+        const dias = ['2026-12-19', '2026-12-18', '2026-12-17', '2026-12-15', '2026-12-14']
+        assert.equal(racha(dias, '2026-12-19', []), 3)
+        assert.equal(racha(dias, '2026-12-19', MIE_A_SAB), 5)
+        // Antes de que llegue el sabado, tampoco.
+        assert.equal(racha(dias.slice(1), '2026-12-18', MIE_A_SAB), 4)
+    })
+
+    test('el dia nuevo es de entreno y el cambiado, de descanso', () => {
+        assert.equal(descansa('2026-12-16', MIE_A_SAB), true)
+        assert.equal(descansa('2026-12-19', MIE_A_SAB), false)
+        assert.equal(descansa('2026-12-19', []), true)
+        // Solo esa semana: el miercoles y el sabado siguientes, como siempre.
+        assert.equal(descansa('2026-12-23', MIE_A_SAB), false)
+        assert.equal(descansa('2026-12-26', MIE_A_SAB), true)
+    })
+
+    test('si tampoco se entrena el sabado, la racha se corta', () => {
+        const dias = ['2026-12-18', '2026-12-17', '2026-12-15']
+        assert.equal(racha(dias, '2026-12-19', MIE_A_SAB), 3, 'el sabado todavia esta a tiempo')
+        assert.equal(racha(dias, '2026-12-20', MIE_A_SAB), 0)
+    })
+
+    test('el sabado se puede volver a pasar o dejar libre', () => {
+        const dias = ['2026-12-18', '2026-12-17', '2026-12-15']
+        assert.equal(racha(dias, '2026-12-20', [...MIE_A_SAB, { date: '2026-12-19', movedTo: '2026-12-20' }]), 3)
+        assert.equal(racha(dias, '2026-12-21', [...MIE_A_SAB, { date: '2026-12-19', movedTo: null }]), 3)
+    })
+
+    test('un dia libre no corta ni suma', () => {
+        const dias = ['2026-12-17', '2026-12-15', '2026-12-14']
+        assert.equal(racha(dias, '2026-12-17', [{ date: '2026-12-16', movedTo: null }]), 3)
+    })
+
+    test('una semana entera libre no corta la racha', () => {
+        const libres = ['14', '15', '16', '17', '18'].map(d => ({ date: `2026-12-${d}`, movedTo: null }))
+        assert.equal(racha(['2026-12-21', '2026-12-11'], '2026-12-21', libres), 2)
+        assert.equal(racha(['2026-12-21', '2026-12-11'], '2026-12-21', libres.slice(1)), 1)
+    })
+
+    test('si al final entreno el dia que habia pasado, el sabado no se debe', () => {
+        const dias = ['2026-12-18', '2026-12-17', '2026-12-16']
+        assert.equal(racha(dias, '2026-12-20', MIE_A_SAB), 3)
+    })
+
+    test('quitado el primer cambio, el que dependia de el no exige nada', () => {
+        const suelto = [{ date: '2026-12-19', movedTo: '2026-12-20' }]
+        assert.deepEqual(cambiosActivos(suelto, LUN_A_VIE), [])
+        assert.equal(racha(['2026-12-18'], '2026-12-21', suelto), 1)
+    })
+
+    test('sin dias fijos, el dia libre no gasta los de descanso', () => {
+        const plan = { trainingDays: 3, trainingWeekdays: [] }
+        const libre = [{ date: '2026-12-16', movedTo: null }]
+        assert.equal(racha(['2026-12-14'], '2026-12-18', [], plan), 0)
+        assert.equal(racha(['2026-12-14'], '2026-12-18', libre, plan), 1)
+        assert.equal(descansa('2026-12-16', libre, [], plan), true)
+        // Sin ningun plan: dias corridos, salvo el libre.
+        assert.equal(racha(['2026-12-17', '2026-12-15'], '2026-12-17', libre, null), 2)
     })
 })
 

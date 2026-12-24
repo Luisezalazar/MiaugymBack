@@ -42,6 +42,37 @@ const descansoMaximo = (diasPorSemana) => {
 }
 
 /**
+ * Cambios de dia que valen: [{ date, movedTo }], movedTo null = dia libre.
+ *
+ * No cuentan los de un dia que al final se entreno (si pasaste el miercoles
+ * al sabado y fuiste igual el miercoles, el sabado no se debe nada). Con dias
+ * fijos tampoco los que cambian un dia que no era de entreno; el sabado si lo
+ * es cuando recibio al miercoles, asi que se puede volver a pasar.
+ */
+const cambiosActivos = (cambios, plan, dias = []) => {
+    const entrenados = new Set(dias)
+    const pendientes = (cambios || []).filter(c => !entrenados.has(c.date))
+    const fijos = diasFijos(plan)
+    if (fijos.length === 0) return pendientes
+
+    const activos = pendientes.filter(c => fijos.includes(diaSemana(c.date)))
+    // Cada vuelta suma los que cambian un dia recibido en la anterior.
+    for (let i = 0; i < activos.length; i++) {
+        for (const c of pendientes) {
+            if (c.date === activos[i].movedTo && !activos.includes(c)) activos.push(c)
+        }
+    }
+    return activos
+}
+
+/** (fecha) => true si ese dia habia que entrenar. Solo con dias fijos. */
+const diaExigido = (fijos, activos) => {
+    const cambiados = new Set(activos.map(c => c.date))
+    const recibidos = new Set(activos.map(c => c.movedTo).filter(Boolean))
+    return (fecha) => !cambiados.has(fecha) && (fijos.includes(diaSemana(fecha)) || recibidos.has(fecha))
+}
+
+/**
  * Devuelve (a, b) => true si el hueco entre dos fechas (sin contarlas) son
  * solo dias de descanso, y la racha sigue.
  *
@@ -50,32 +81,36 @@ const descansoMaximo = (diasPorSemana) => {
  *  - con dias fijos (lun, mar, jue...), el hueco no puede incluir ninguno;
  *  - sin dias fijos pero con dias por semana, se toleran N dias de descanso;
  *  - sin plan, como antes: dias corridos.
+ * Los dias cambiados o libres cuentan como descanso en los tres casos.
  */
-const huecoDeDescanso = (plan) => {
+const huecoDeDescanso = (plan, activos = []) => {
     const fijos = diasFijos(plan)
     if (fijos.length > 0) {
+        const exigido = diaExigido(fijos, activos)
         return (a, b) => {
             const hueco = diasEntre(a, b) - 1
-            // Una semana entera sin entrenar siempre pisa un dia de entreno.
-            if (hueco >= 7) return false
+            // Corta en el primer dia exigido: a lo sumo una semana despues
+            // del ultimo cambio, por largo que sea el hueco.
             for (let i = 1; i <= hueco; i++) {
-                if (fijos.includes(diaSemana(sumarDias(a, i)))) return false
+                if (exigido(sumarDias(a, i))) return false
             }
             return true
         }
     }
+    const libresEntre = (a, b) => activos.filter(c => c.date > a && c.date < b).length
     const n = Number(plan?.trainingDays)
     if (Number.isInteger(n) && n >= 1 && n <= 7) {
         const max = descansoMaximo(n)
-        return (a, b) => diasEntre(a, b) - 1 <= max
+        return (a, b) => diasEntre(a, b) - 1 - libresEntre(a, b) <= max
     }
-    return (a, b) => diasEntre(a, b) <= 1
+    return (a, b) => diasEntre(a, b) - 1 - libresEntre(a, b) <= 0
 }
 
-/** Hoy es descanso si tiene dias fijos y hoy no es uno de ellos. */
-const esDiaDeDescanso = (fecha, plan) => {
+/** Descanso: un dia libre o cambiado, o fuera de los dias fijos si los tiene. */
+const esDiaDeDescanso = (fecha, plan, activos = []) => {
     const fijos = diasFijos(plan)
-    return fijos.length > 0 && !fijos.includes(diaSemana(fecha))
+    if (fijos.length === 0) return activos.some(c => c.date === fecha)
+    return !diaExigido(fijos, activos)(fecha)
 }
 
 /**
@@ -86,15 +121,16 @@ const esDiaDeDescanso = (fecha, plan) => {
  *                         si la racha sigue viva: el servidor esta en UTC.
  * @param {object}   plan  { trainingDays, trainingWeekdays } de la persona.
  *                         Opcional: sin plan cuentan solo los dias corridos.
+ * @param {object[]} activos  Lo que devuelve cambiosActivos.
  *
  * La racha cuenta dias entrenados. Sigue viva si entre el ultimo
  * entrenamiento y hoy solo hubo descanso: no haber entrenado todavia hoy no
  * deberia romperla.
  */
-const calcularRachas = (dias, hoy, plan) => {
+const calcularRachas = (dias, hoy, plan, activos = []) => {
     if (!Array.isArray(dias) || dias.length === 0) return { actual: 0, maxima: 0 }
 
-    const sigue = huecoDeDescanso(plan)
+    const sigue = huecoDeDescanso(plan, activos)
 
     let actual = diasEntre(dias[0], hoy) <= 0 || sigue(dias[0], hoy) ? 1 : 0
 
@@ -133,6 +169,8 @@ const calcularPuntos = ({ sesiones = 0, series = 0, rachaMaxima = 0 }) =>
 module.exports = {
     diasEntre,
     diaSemana,
+    sumarDias,
+    cambiosActivos,
     descansoMaximo,
     esDiaDeDescanso,
     calcularRachas,
