@@ -69,6 +69,19 @@ describe('normalizarRegistro con peso por serie', () => {
     })
 })
 
+test('drop sets: las bajadas van por serie y no cuentan como series', () => {
+    const { volumenDeRegistro } = require('../src/services/metrics')
+    const r = normalizarRegistro({
+        name: 'Curl', repetitions: '10', setWeights: ['20', '20'], setReps: ['10', '10'],
+        setDrops: [[], [{ weight: '15', reps: '8' }, { weight: '', reps: '' }]],
+    }, 0)
+    assert.equal(r.completedSets, 2)
+    assert.deepEqual(r.setDrops, [[], [{ weight: '15', reps: '8' }]])
+    assert.equal(volumenDeRegistro(r), 400 + 120)
+    assert.equal(normalizarRegistro({ name: 'x', setWeights: ['20'], setDrops: [[]] }, 0).setDrops, undefined)
+    assert.equal(normalizarRegistro({ name: 'x', setWeights: ['20'], setDrops: 'nada' }, 0).setDrops, undefined)
+})
+
 test('la unidad se guarda normalizada', () => {
     const { normalizarRegistro } = require('../src/services/sessionLogs')
     assert.equal(normalizarRegistro({ name: 'Polea', setWeights: ['50'], unit: 'LB' }, 0).unit, 'lb')

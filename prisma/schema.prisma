@@ -47,12 +47,18 @@ model Person {
   (movedTo null). No toca las rutinas ni los dias fijos de la persona: vale
   solo para esa fecha y sirve para que la racha no se corte (ver
   services/streak.js). Fechas locales "YYYY-MM-DD", como WorkoutSession.
+
+  missed es lo contrario: se falto y ya no se recupera. Queda anotado, con el
+  motivo si lo hay, y corta la racha.
 */
 model DayChange {
   id       Int     @id @default(autoincrement())
   personId Int
   date     String
   movedTo  String?
+  missed   Boolean @default(false)
+  // Uno de la lista de la app ("sick", "work"...) o texto libre.
+  reason   String?
   person   Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@unique([personId, date])
@@ -68,6 +74,13 @@ model RoutineExercise {
   unit        String  @default("kg")
   routineId   Int
   order       Int     @default(0)
+  /*
+    Ejercicios seguidos con el mismo numero se hacen sin descanso entre ellos:
+    dos son una superserie, tres o mas un circuito. Null = va solo.
+  */
+  groupId     Int?
+  // Drop set: cuantas veces se baja el peso al final de la ultima serie.
+  drops       Int     @default(0)
   exerciseId  Int?
   Routine     Routine   @relation(fields: [routineId], references: [id], onDelete: Cascade)
   exercise    Exercise? @relation(fields: [exerciseId], references: [id], onDelete: SetNull)
@@ -198,6 +211,12 @@ model ExerciseLog {
     o si no se anotaron: ahi vale lo planeado (`repetitions`).
   */
   setReps       String[] @default([])
+  /*
+    Drop sets: por cada serie hecha, las bajadas de peso que siguieron sin
+    descanso: [[], [], [{ "weight": "50", "reps": "8" }]]. Null si no hubo.
+    No cuentan como series aparte.
+  */
+  setDrops      Json?
   // Unidad de todos los pesos del registro: "kg" o "lb". Volumen y records
   // se calculan siempre en kg (ver services/metrics.js).
   unit          String   @default("kg")

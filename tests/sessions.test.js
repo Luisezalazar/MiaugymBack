@@ -231,12 +231,12 @@ describe('Cambiar un dia de entreno por otro', () => {
 
         const r = await cambiar(token, '2026-12-16', '2026-12-19')
         assert.equal(r.status, 200)
-        assert.deepEqual(r.body, { date: '2026-12-16', movedTo: '2026-12-19' })
+        assert.deepEqual(r.body, { date: '2026-12-16', movedTo: '2026-12-19', missed: false, reason: null })
 
         const sabado = await stats(token, '2026-12-19')
         assert.equal(sabado.rachaActual, 4)
         assert.equal(sabado.hoyDescanso, false)
-        assert.deepEqual(sabado.cambios, [{ date: '2026-12-16', movedTo: '2026-12-19' }])
+        assert.deepEqual(sabado.cambios, [{ date: '2026-12-16', movedTo: '2026-12-19', missed: false, reason: null }])
 
         await entrenar(token, '2026-12-19')
         assert.equal((await stats(token, '2026-12-20')).rachaActual, 5)
@@ -252,7 +252,22 @@ describe('Cambiar un dia de entreno por otro', () => {
         assert.equal((await cambiar(token, '2026-12-16', null)).status, 200)
         const s = await stats(token, '2026-12-20')
         assert.equal(s.rachaActual, 4)
-        assert.deepEqual(s.cambios, [{ date: '2026-12-16', movedTo: null }])
+        assert.deepEqual(s.cambios, [{ date: '2026-12-16', movedTo: null, missed: false, reason: null }])
+    })
+
+    test('una falta con motivo queda anotada y corta la racha', async () => {
+        const { token } = await conSemana('dia_falta')
+        const falta = { date: '2026-12-16', missed: true, reason: '  sick ' }
+        const r = await api('/session/dayChange', { method: 'PUT', token, body: falta })
+        assert.equal(r.status, 200)
+        assert.deepEqual(r.body, { date: '2026-12-16', movedTo: null, missed: true, reason: 'sick' })
+        const s = await stats(token, '2026-12-20')
+        assert.equal(s.rachaActual, 2, 'solo jueves y viernes')
+        assert.deepEqual(s.cambios, [r.body])
+
+        // Cambiarla por un dia libre borra la falta y el motivo.
+        assert.deepEqual((await cambiar(token, '2026-12-16', null)).body, { date: '2026-12-16', movedTo: null, missed: false, reason: null })
+        assert.equal((await stats(token, '2026-12-20')).rachaActual, 4)
     })
 
     test('rechaza lo que no es un cambio posible', async () => {

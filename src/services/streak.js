@@ -42,7 +42,8 @@ const descansoMaximo = (diasPorSemana) => {
 }
 
 /**
- * Cambios de dia que valen: [{ date, movedTo }], movedTo null = dia libre.
+ * Cambios de dia que valen: [{ date, movedTo, missed }]. movedTo null = dia
+ * libre, salvo con missed: se falto y la racha se corta.
  *
  * No cuentan los de un dia que al final se entreno (si pasaste el miercoles
  * al sabado y fuiste igual el miercoles, el sabado no se debe nada). Con dias
@@ -65,8 +66,12 @@ const cambiosActivos = (cambios, plan, dias = []) => {
     return activos
 }
 
+// Una falta no es un descanso: ese dia habia que ir.
+const sinFaltas = (activos) => activos.filter(c => !c.missed)
+
 /** (fecha) => true si ese dia habia que entrenar. Solo con dias fijos. */
-const diaExigido = (fijos, activos) => {
+const diaExigido = (fijos, cambios) => {
+    const activos = sinFaltas(cambios)
     const cambiados = new Set(activos.map(c => c.date))
     const recibidos = new Set(activos.map(c => c.movedTo).filter(Boolean))
     return (fecha) => !cambiados.has(fecha) && (fijos.includes(diaSemana(fecha)) || recibidos.has(fecha))
@@ -97,7 +102,7 @@ const huecoDeDescanso = (plan, activos = []) => {
             return true
         }
     }
-    const libresEntre = (a, b) => activos.filter(c => c.date > a && c.date < b).length
+    const libresEntre = (a, b) => sinFaltas(activos).filter(c => c.date > a && c.date < b).length
     const n = Number(plan?.trainingDays)
     if (Number.isInteger(n) && n >= 1 && n <= 7) {
         const max = descansoMaximo(n)
@@ -109,7 +114,7 @@ const huecoDeDescanso = (plan, activos = []) => {
 /** Descanso: un dia libre o cambiado, o fuera de los dias fijos si los tiene. */
 const esDiaDeDescanso = (fecha, plan, activos = []) => {
     const fijos = diasFijos(plan)
-    if (fijos.length === 0) return activos.some(c => c.date === fecha)
+    if (fijos.length === 0) return sinFaltas(activos).some(c => c.date === fecha)
     return !diaExigido(fijos, activos)(fecha)
 }
 
@@ -130,9 +135,13 @@ const esDiaDeDescanso = (fecha, plan, activos = []) => {
 const calcularRachas = (dias, hoy, plan, activos = []) => {
     if (!Array.isArray(dias) || dias.length === 0) return { actual: 0, maxima: 0 }
 
-    const sigue = huecoDeDescanso(plan, activos)
+    // Una falta anotada corta siempre, aunque el hueco entre en el descanso.
+    const faltas = activos.filter(c => c.missed).map(c => c.date)
+    const descanso = huecoDeDescanso(plan, activos)
+    const sigue = (a, b) => !faltas.some(f => f > a && f < b) && descanso(a, b)
 
-    let actual = diasEntre(dias[0], hoy) <= 0 || sigue(dias[0], hoy) ? 1 : 0
+    const viva = diasEntre(dias[0], hoy) <= 0 || (!faltas.includes(hoy) && sigue(dias[0], hoy))
+    let actual = viva ? 1 : 0
 
     if (actual === 1) {
         for (let i = 1; i < dias.length; i++) {

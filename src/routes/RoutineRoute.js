@@ -25,6 +25,17 @@ const errorDeRutina = (name, routineExercise, { alMenosUno = true } = {}) => {
     return null
 }
 
+const MAX_BAJADAS = 4
+
+/*
+  Superserie o circuito (groupId) y drop set (drops). Lo que no viene queda
+  undefined: Prisma no lo toca, y una app sin actualizar no lo borra.
+*/
+const tecnicas = (e) => ({
+    groupId: e.groupId === undefined ? undefined : (parseInt(e.groupId) || null),
+    drops: e.drops === undefined ? undefined : Math.min(MAX_BAJADAS, Math.max(0, parseInt(e.drops) || 0)),
+})
+
 // Post // Create
 router.post("/createRoutine", authMiddleware, async (req, res) => {
     try {
@@ -62,7 +73,8 @@ router.post("/createRoutine", authMiddleware, async (req, res) => {
                         order: index,
                         // Vinculo opcional al catalogo: null si el nombre se
                         // escribio a mano en vez de elegirse de la lista.
-                        exerciseId: idDe(e)
+                        exerciseId: idDe(e),
+                        ...tecnicas(e),
                     })),
                 },
             },
@@ -136,7 +148,8 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
           cualquier usuario logueado podia editar la rutina de otro Y quedarsela.
         */
         const owned = await prisma.routine.findFirst({
-            where: { id: routineId, personId }
+            where: { id: routineId, personId },
+            include: { routineExercise: { select: { id: true } } },
         })
         if (!owned) {
             return res.status(404).json({ error: "Routine not found" })
@@ -144,44 +157,48 @@ router.put("/updateRoutine/:id", authMiddleware, async (req, res) => {
         const invalido = errorDeRutina(name, routineExercise, { alMenosUno: false })
         if (invalido) return res.status(400).json({ error: invalido })
 
-        const updateRoutine = await prisma.routine.update({
-            where: { id: routineId },
-            data: {
-                name,
-                duration: duration != null && duration !== '' ? parseInt(duration) : null,
-                routineExercise: {
-                    deleteMany: {},
-                    upsert: routineExercise.map((e, index) => ({
-                        where: { id: e.id || 0 },
-                        update: {
-                            name: e.name,
-                            weight: e.weight,
-                            // El esquema pide Int y los inputs type="number"
-                            // devuelven string: sin parseInt, Prisma rechaza el
-                            // update apenas se toca el campo Series.
-                            series: parseInt(e.series),
-                            repetitions: e.repetitions,
-                            unit: unidad(e.unit),
-                            order: index,
-                            exerciseId: e.exerciseId ? parseInt(e.exerciseId) : null
-                        },
-                        create: {
-                            name: e.name,
-                            weight: e.weight,
-                            series: parseInt(e.series),
-                            repetitions: e.repetitions,
-                            unit: unidad(e.unit),
-                            order: index,
-                            exerciseId: e.exerciseId ? parseInt(e.exerciseId) : null
-                        }
-                    }))
-                }
-            },
-            include: { routineExercise: {
-                include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
-                orderBy: { order: 'asc' }
-            }, person: { select: { id: true, user: true, email: true } } },
+        const datosDe = (e, index) => ({
+            name: e.name,
+            weight: e.weight,
+            // El esquema pide Int y los inputs type="number" devuelven
+            // string: sin parseInt, Prisma rechaza el update.
+            series: parseInt(e.series),
+            repetitions: e.repetitions,
+            unit: unidad(e.unit),
+            order: index,
+            exerciseId: e.exerciseId ? parseInt(e.exerciseId) : null,
+            ...tecnicas(e),
         })
+
+        /*
+          Los ejercicios que siguen conservan su id. Antes se borraban todos y
+          se creaban de nuevo: un entrenamiento abierto creia que era otra
+          rutina y seguia con el plan viejo (3 series en vez de 4).
+        */
+        const porBorrar = new Set(owned.routineExercise.map(e => e.id))
+        const actualizar = []
+        const crear = []
+        routineExercise.forEach((e, index) => {
+            // delete: un id repetido se guarda una vez y el resto son nuevos.
+            if (porBorrar.delete(Number(e.id))) actualizar.push({ where: { id: Number(e.id) }, data: datosDe(e, index) })
+            else crear.push(datosDe(e, index))
+        })
+
+        const [, updateRoutine] = await prisma.$transaction([
+            prisma.routineExercise.deleteMany({ where: { routineId, id: { in: [...porBorrar] } } }),
+            prisma.routine.update({
+                where: { id: routineId },
+                data: {
+                    name,
+                    duration: duration != null && duration !== '' ? parseInt(duration) : null,
+                    routineExercise: { update: actualizar, create: crear },
+                },
+                include: { routineExercise: {
+                    include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
+                    orderBy: { order: 'asc' }
+                }, person: { select: { id: true, user: true, email: true } } },
+            }),
+        ])
         res.json(updateRoutine)
 
     } catch (error) {
@@ -220,6 +237,8 @@ router.post("/duplicateRoutine/:id", authMiddleware, async (req, res) => {
                         unit: unidad(e.unit),
                         order: index,
                         exerciseId: e.exerciseId,
+                        groupId: e.groupId,
+                        drops: e.drops,
                     })),
                 },
             },

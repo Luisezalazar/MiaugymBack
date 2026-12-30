@@ -8,6 +8,17 @@
 const { pesoNumerico, unidad } = require('./metrics')
 
 const MAX_SERIES = 50
+const MAX_BAJADAS = 6
+
+/* Bajadas de cada serie, alineadas con setWeights. undefined si no hubo. */
+const normalizarBajadas = (setDrops, cantidad) => {
+    if (!Array.isArray(setDrops)) return undefined
+    const porSerie = Array.from({ length: cantidad }, (_, i) => (Array.isArray(setDrops[i]) ? setDrops[i] : [])
+        .slice(0, MAX_BAJADAS)
+        .map(d => ({ weight: String(d?.weight ?? '').trim().slice(0, 30), reps: String(d?.reps ?? '').trim().slice(0, 20) }))
+        .filter(d => d.weight || d.reps))
+    return porSerie.some(b => b.length > 0) ? porSerie : undefined
+}
 
 /**
  * De todas las series, la de mas peso. Se devuelve el texto original ("62,5")
@@ -64,6 +75,7 @@ const normalizarRegistro = (l, index) => {
             setWeights,
             // Si no se anoto ninguna, se guarda vacio como los registros viejos.
             setReps: setReps.some(Boolean) ? setReps : [],
+            setDrops: normalizarBajadas(l.setDrops, setWeights.length),
             completedSets: setWeights.length,
             weight: serieMasPesada(setWeights),
         }

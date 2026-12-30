@@ -165,6 +165,48 @@ describe('Rutinas', () => {
     })
 })
 
+describe('Editar una rutina', () => {
+    const base = { weight: '60', series: 3, repetitions: '10', unit: 'kg' }
+    const crear = async (token) => (await api('/routine/createRoutine', {
+        method: 'POST', token,
+        body: { name: 'A', routineExercise: [{ ...base, name: 'Press', groupId: 1, drops: 9 }, { ...base, name: 'Remo', groupId: 1 }] },
+    })).body
+    const editar = (token, id, routineExercise) => api(`/routine/updateRoutine/${id}`, { method: 'PUT', token, body: { name: 'A', routineExercise } })
+
+    test('los ejercicios que siguen conservan su id', async () => {
+        const { token } = await createUser('editar_ids')
+        const r = await crear(token)
+        const [press, remo] = r.routineExercise
+        const e = (await editar(token, r.id, [{ ...base, name: 'Curl' }, { ...remo, series: 4 }])).body.routineExercise
+        assert.deepEqual(e.map(x => [x.name, x.series, x.order]), [['Curl', 3, 0], ['Remo', 4, 1]])
+        assert.equal(e[1].id, remo.id)
+        assert.notEqual(e[0].id, press.id)
+    })
+
+    test('grupos y drop sets se guardan, y una app vieja no los borra', async () => {
+        const { token } = await createUser('editar_grupos')
+        const r = await crear(token)
+        assert.deepEqual(r.routineExercise.map(x => [x.groupId, x.drops]), [[1, 4], [1, 0]])
+        const vieja = r.routineExercise.map(({ id, name }) => ({ ...base, id, name }))
+        assert.deepEqual((await editar(token, r.id, vieja)).body.routineExercise.map(x => [x.groupId, x.drops]), [[1, 4], [1, 0]])
+        const sueltos = vieja.map(x => ({ ...x, groupId: null, drops: 0 }))
+        assert.deepEqual((await editar(token, r.id, sueltos)).body.routineExercise.map(x => [x.groupId, x.drops]), [[null, 0], [null, 0]])
+        const copia = await api(`/routine/duplicateRoutine/${r.id}`, { method: 'POST', token, body: {} })
+        assert.equal(copia.status, 201)
+    })
+
+    test('el id de un ejercicio ajeno no lo toca', async () => {
+        const ana = await createUser('editar_ana')
+        const beto = await createUser('editar_beto')
+        const deAna = await crear(ana.token)
+        const deBeto = await crear(beto.token)
+        const res = await editar(beto.token, deBeto.id, [{ ...base, id: deAna.routineExercise[0].id, name: 'Robado' }])
+        assert.equal(res.status, 200)
+        const sigue = (await api(`/routine/getRoutine/${deAna.id}`, { token: ana.token })).body
+        assert.deepEqual(sigue.routineExercise.map(x => x.name), ['Press', 'Remo'])
+    })
+})
+
 describe('Objetivos de peso', () => {
 
     test('el atacante NO lee el objetivo ajeno', async () => {

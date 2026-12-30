@@ -212,6 +212,29 @@ describe('racha con dias cambiados', () => {
     })
 })
 
+describe('racha con faltas anotadas', () => {
+    const falta = [{ date: '2026-12-16', movedTo: null, missed: true }]
+    const actual = (dias, hoy, plan) => calcularRachas(dias, hoy, plan, cambiosActivos(falta, plan, dias)).actual
+
+    test('corta con dias fijos, con dias por semana y sin plan', () => {
+        const fijos = { trainingWeekdays: [1, 2, 3, 4, 5] }
+        assert.equal(actual(['2026-12-17', '2026-12-15', '2026-12-14'], '2026-12-17', fijos), 1)
+        // 3 por semana tolera dos dias de descanso, pero esto no fue un descanso.
+        assert.equal(actual(['2026-12-17', '2026-12-15'], '2026-12-17', { trainingDays: 3 }), 1)
+        assert.equal(actual(['2026-12-17', '2026-12-15'], '2026-12-17', null), 1)
+    })
+
+    test('la de hoy corta ya, y si al final entrenaste no cuenta', () => {
+        assert.equal(actual(['2026-12-15'], '2026-12-16', { trainingDays: 3 }), 0)
+        assert.equal(actual(['2026-12-16', '2026-12-15'], '2026-12-16', { trainingDays: 3 }), 2)
+    })
+
+    test('no es un dia de descanso', () => {
+        assert.equal(esDiaDeDescanso('2026-12-16', { trainingWeekdays: [3] }, falta), false)
+        assert.equal(esDiaDeDescanso('2026-12-16', null, falta), false)
+    })
+})
+
 describe('calcularPuntos', () => {
 
     test('suma sesiones, series y racha', () => {

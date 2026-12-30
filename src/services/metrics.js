@@ -44,6 +44,10 @@ const repsNumericas = (repetitions) => {
     return m ? parseInt(m[0], 10) : null
 }
 
+/** Drop sets: lo levantado en las bajadas. Sin repeticiones anotadas no suma. */
+const volumenDeBajadas = (log) => (Array.isArray(log.setDrops) ? log.setDrops.flat() : [])
+    .reduce((acc, d) => acc + (pesoEnKg(d?.weight, log.unit) ?? 0) * (repsNumericas(d?.reps) ?? 0), 0)
+
 /**
  * Volumen de un registro, en kg: peso x series completadas x repeticiones.
  *
@@ -64,7 +68,7 @@ const volumenDeRegistro = (log) => {
         return log.setWeights.reduce((acc, w, i) => {
             const r = repsNumericas(anotadas[i]) ?? reps
             return acc + (r === null ? 0 : (pesoEnKg(w, log.unit) ?? 0) * r)
-        }, 0)
+        }, 0) + volumenDeBajadas(log)
     }
 
     if (reps === null) return 0

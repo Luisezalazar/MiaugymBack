@@ -148,7 +148,7 @@ router.get("/getStats", authMiddleware, async (req, res) => {
             }),
             prisma.dayChange.findMany({
                 where: { personId },
-                select: { date: true, movedTo: true },
+                select: { date: true, movedTo: true, missed: true, reason: true },
                 orderBy: { date: 'asc' },
             }),
         ])
@@ -184,14 +184,17 @@ const fechaValida = (v) => typeof v === 'string' && FECHA.test(v)
 const MAX_DIAS_ENTRE = 14
 
 /*
-  Pasar un dia de entreno a otro, o dejarlo libre (movedTo null). Un cambio
-  por dia: repetirlo lo reemplaza. No toca rutinas ni entrenamientos.
+  Pasar un dia de entreno a otro, dejarlo libre (movedTo null) o anotar que se
+  falto (missed, con un motivo opcional). Un cambio por dia: repetirlo lo
+  reemplaza. No toca rutinas ni entrenamientos.
 */
 router.put("/dayChange", authMiddleware, async (req, res) => {
     try {
         const personId = req.user.id
         const { date } = req.body || {}
-        const movedTo = req.body?.movedTo ?? null
+        const missed = req.body?.missed === true
+        const movedTo = missed ? null : req.body?.movedTo ?? null
+        const reason = missed ? String(req.body?.reason ?? '').trim().slice(0, 200) || null : null
 
         if (!fechaValida(date) || (movedTo !== null && !fechaValida(movedTo))) {
             return res.status(400).json({ error: "date and movedTo must be YYYY-MM-DD strings" })
@@ -229,9 +232,9 @@ router.put("/dayChange", authMiddleware, async (req, res) => {
 
         const cambio = await prisma.dayChange.upsert({
             where: { personId_date: { personId, date } },
-            create: { personId, date, movedTo },
-            update: { movedTo },
-            select: { date: true, movedTo: true },
+            create: { personId, date, movedTo, missed, reason },
+            update: { movedTo, missed, reason },
+            select: { date: true, movedTo: true, missed: true, reason: true },
         })
         res.json(cambio)
     } catch (error) {
@@ -269,6 +272,7 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
                 weight: true,
                 setWeights: true,
                 setReps: true,
+                setDrops: true,
                 unit: true,
                 completedSets: true,
                 plannedSets: true,
@@ -288,6 +292,7 @@ router.get("/getLastLogs", authMiddleware, async (req, res) => {
                 weight: l.weight,
                 setWeights: l.setWeights,
                 setReps: l.setReps,
+                setDrops: l.setDrops,
                 unit: l.unit,
                 completedSets: l.completedSets,
                 plannedSets: l.plannedSets,
@@ -327,6 +332,7 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
                 weight: true,
                 setWeights: true,
                 setReps: true,
+                setDrops: true,
                 unit: true,
                 completedSets: true,
                 plannedSets: true,
@@ -342,6 +348,7 @@ router.get("/getExerciseHistory", authMiddleware, async (req, res) => {
             weight: l.weight,
             setWeights: l.setWeights,
             setReps: l.setReps,
+                setDrops: l.setDrops,
             unit: l.unit,
             completedSets: l.completedSets,
             plannedSets: l.plannedSets,
@@ -437,6 +444,7 @@ router.get("/getRecords", authMiddleware, async (req, res) => {
                 weight: true,
                 setWeights: true,
                 setReps: true,
+                setDrops: true,
                 unit: true,
                 completedSets: true,
                 repetitions: true,
