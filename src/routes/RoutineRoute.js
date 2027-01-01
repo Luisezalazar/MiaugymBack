@@ -25,6 +25,14 @@ const errorDeRutina = (name, routineExercise, { alMenosUno = true } = {}) => {
     return null
 }
 
+const EN_ORDEN = [{ position: 'asc' }, { id: 'asc' }]
+
+/** Lugar para una rutina nueva: despues de todas las que ya tiene. */
+const ultimaPosicion = async (personId) => {
+    const { _max } = await prisma.routine.aggregate({ where: { personId }, _max: { position: true } })
+    return (_max.position ?? -1) + 1
+}
+
 const MAX_BAJADAS = 4
 
 /*
@@ -63,6 +71,7 @@ router.post("/createRoutine", authMiddleware, async (req, res) => {
                 name: name,
                 person: { connect: { id: personId } },
                 duration: duration,
+                position: await ultimaPosicion(personId),
                 routineExercise: {
                     create: routineExercise.map((e, index) => ({
                         name: e.name,
@@ -99,6 +108,7 @@ router.get("/getRoutine", authMiddleware, async (req, res) => {
     try {
         const getRoutine = await prisma.routine.findMany({
             where: { personId: req.user.id },
+            orderBy: EN_ORDEN,
             include: { routineExercise: {
                 include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true, equipment: true } } },
                 orderBy: { order: 'asc' }
@@ -132,6 +142,48 @@ router.get("/getRoutine/:id", authMiddleware, async (req, res) => {
 
     } catch (error) {
         res.status(500).json({ error: "Error getting data", detail: error.message })
+    }
+})
+
+/*
+  Orden en que se entrenan las rutinas: { ids: [3, 1, 2] }. De aca sale cual
+  toca despues de la ultima. Las propias que no vengan (creadas en otro
+  dispositivo mientras tanto) quedan al final.
+*/
+router.put("/order", authMiddleware, async (req, res) => {
+    try {
+        const { ids } = req.body || {}
+        if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: "ids must be a non-empty list" })
+
+        const propias = (await prisma.routine.findMany({
+            where: { personId: req.user.id }, orderBy: EN_ORDEN, select: { id: true },
+        })).map(r => r.id)
+        const pedidas = [...new Set(ids.map(Number))]
+        if (pedidas.some(id => !propias.includes(id))) return res.status(404).json({ error: "Routine not found" })
+
+        const orden = [...pedidas, ...propias.filter(id => !pedidas.includes(id))]
+        await prisma.$transaction(orden.map((id, position) =>
+            prisma.routine.update({ where: { id }, data: { position } })))
+        res.json({ ids: orden })
+    } catch (error) {
+        console.error("Error ordering routines: ", error)
+        res.status(500).json({ error: "Error ordering routines" })
+    }
+})
+
+//Marcar la rutina que toca. Vale hasta terminar el proximo entrenamiento.
+router.put("/next/:id", authMiddleware, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id)
+        const propia = Number.isInteger(id)
+            && await prisma.routine.findFirst({ where: { id, personId: req.user.id }, select: { id: true } })
+        if (!propia) return res.status(404).json({ error: "Routine not found" })
+
+        await prisma.person.update({ where: { id: req.user.id }, data: { nextRoutineId: id }, select: { id: true } })
+        res.json({ nextRoutineId: id })
+    } catch (error) {
+        console.error("Error setting next routine: ", error)
+        res.status(500).json({ error: "Error setting next routine" })
     }
 })
 
@@ -227,6 +279,7 @@ router.post("/duplicateRoutine/:id", authMiddleware, async (req, res) => {
             data: {
                 name: String(req.body?.name || `${original.name} (copia)`).slice(0, 200),
                 duration: original.duration,
+                position: await ultimaPosicion(personId),
                 person: { connect: { id: personId } },
                 routineExercise: {
                     create: original.routineExercise.map((e, index) => ({

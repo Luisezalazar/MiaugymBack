@@ -182,7 +182,7 @@ router.get("/getPersonRoutine", authMiddleware, async (req, res) => {
         const personId = req.user.id
         const getPersonId = await prisma.person.findUnique({
             where: { id: personId },
-            include: { Routine: { include: { routineExercise: {
+            include: { Routine: { orderBy: [{ position: 'asc' }, { id: 'asc' }], include: { routineExercise: {
                 include: { exercise: { select: { slug: true, primaryMuscle: true, frameCount: true } } },
                 orderBy: { order: 'asc' }
             } } } }
@@ -190,7 +190,7 @@ router.get("/getPersonRoutine", authMiddleware, async (req, res) => {
         if (!getPersonId) { return res.status(404).json({ message: 'User not found' }) }
 
 
-        res.json({ routines: getPersonId.Routine })
+        res.json({ routines: getPersonId.Routine, nextRoutineId: getPersonId.nextRoutineId })
 
     } catch (error) {
         res.status(500).json({ error: "The person doesn't have a Routine", detail: error.message })

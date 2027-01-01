@@ -81,6 +81,11 @@ router.post("/finishSession", authMiddleware, async (req, res) => {
             include: { logs: { orderBy: { order: 'asc' } } },
         })
 
+        // Ya entreno: la rutina marcada a mano cumplio y vuelve a mandar el
+        // orden. Si falla no se responde error: la sesion ya se guardo.
+        await prisma.person.updateMany({ where: { id: personId }, data: { nextRoutineId: null } })
+            .catch(e => console.error("Error clearing next routine: ", e))
+
         res.status(201).json({ ...session, summary: await resumenSeguro(session) })
     } catch (error) {
         console.error("Error finishing session: ", error)

@@ -40,6 +40,13 @@ model Person {
   // "beginner" | "intermediate" | "advanced"
   experience       String?
   onboardedAt      DateTime?
+
+  /*
+    Rutina que la persona marco como la que le toca, por encima del orden.
+    Se vacia al terminar un entrenamiento. Sin relacion a proposito: si la
+    rutina ya no existe, la app la ignora y sigue el orden.
+  */
+  nextRoutineId    Int?
 }
 
 /*
@@ -91,6 +98,8 @@ model Routine {
   name            String
   personId        Int
   duration        Int?
+  // Lugar en el orden en que las entrena. Empatadas, por id (orden de creacion).
+  position        Int               @default(0)
   person          Person            @relation(fields: [personId], references: [id])
   routineExercise RoutineExercise[]
   sessions        WorkoutSession[]
